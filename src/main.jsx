@@ -935,7 +935,7 @@ function App() {
                     <td>{voidButton(r)}</td>
                   </tr>
                 ))
-              }
+              )} 
           </>
         )}
 
