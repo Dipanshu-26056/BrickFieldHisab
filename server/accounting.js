@@ -1,49 +1,51 @@
-export const money = n =>
+export const money = (n) =>
   Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
-export const active = rows => rows.filter(r => !r.voided);
+export const active = (rows) => rows.filter((r) => !r.voided);
 
 export function partyLedger(partyId, rows, asOf = "9999-12-31") {
-  const relevant = active(rows).filter(r => r.date <= asOf);
+  const relevant = active(rows).filter((r) => r.date <= asOf);
 
   const sales = relevant
     .filter(
-      r => r.kind === "sale" && String(r.data.partyId) === String(partyId)
+      (r) => r.kind === "sale" && String(r.data.partyId) === String(partyId)
     )
     .sort(
       (a, b) =>
-        a.date.localeCompare(b.date) || a.createdAt - b.createdAt
+        a.date.localeCompare(b.date) ||
+        Number(a.createdAt || 0) - Number(b.createdAt || 0)
     );
 
   const deliveries = relevant
     .filter(
-      r =>
+      (r) =>
         r.kind === "delivery" &&
         String(r.data.partyId) === String(partyId) &&
         Number(r.data.charge || 0) > 0
     )
     .sort(
       (a, b) =>
-        a.date.localeCompare(b.date) || a.createdAt - b.createdAt
+        a.date.localeCompare(b.date) ||
+        Number(a.createdAt || 0) - Number(b.createdAt || 0)
     );
 
   const payments = relevant.filter(
-    r => r.kind === "payment" && String(r.data.partyId) === String(partyId)
+    (r) => r.kind === "payment" && String(r.data.partyId) === String(partyId)
   );
 
-  const advances = payments.filter(r => r.data.paymentType === "advance");
+  const advances = payments.filter((r) => r.data.paymentType === "advance");
   const adjustments = payments.filter(
-    r => r.data.paymentType === "advance-adjustment"
+    (r) => r.data.paymentType === "advance-adjustment"
   );
-  const normal = payments.filter(r => r.data.paymentType === "payment");
+  const normal = payments.filter((r) => r.data.paymentType === "payment");
 
   const charges = [];
 
   const party = relevant.find(
-    r => r.kind === "party" && String(r._id) === String(partyId)
+    (r) => r.kind === "party" && String(r._id) === String(partyId)
   );
 
-  if (party?.data?.openingDue > 0) {
+  if (Number(party?.data?.openingDue || 0) > 0) {
     charges.push({
       label: "Opening due",
       date: party.data.openingDate || "2027-04-01",
@@ -64,7 +66,7 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
       createdAt: sale.createdAt || 0,
     });
 
-    if (Number(sale.data.deliveryCharge) > 0) {
+    if (Number(sale.data.deliveryCharge || 0) > 0) {
       charges.push({
         label: `Tractor delivery${
           sale.data.tractorName ? " – " + sale.data.tractorName : ""
@@ -79,19 +81,25 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
   }
 
   for (const delivery of deliveries) {
+    const amount = money(delivery.data.charge);
+    const paidDirectly = Math.min(
+      amount,
+      Math.max(0, money(delivery.data.paidAmount || 0))
+    );
+
     charges.push({
       label: `Tractor delivery${
         delivery.data.tractorName ? " – " + delivery.data.tractorName : ""
       }`,
       date: delivery.date,
-      amount: money(delivery.data.charge),
-      paid: 0,
+      amount,
+      paid: paidDirectly,
       source: delivery._id,
       createdAt: delivery.createdAt || 0,
     });
   }
 
-  // Apply payments to the oldest charge first.
+  // Apply general party payments to the oldest remaining charges first.
   charges.sort(
     (a, b) =>
       a.date.localeCompare(b.date) ||
@@ -99,22 +107,27 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
   );
 
   let remaining = money(
-    normal.reduce((s, p) => s + Number(p.data.amount || 0), 0)
+    normal.reduce((sum, payment) => sum + Number(payment.data.amount || 0), 0)
   );
 
   for (const charge of charges) {
-    const applied = Math.min(remaining, charge.amount);
-    charge.paid = money(applied);
+    const outstanding = Math.max(0, money(charge.amount - charge.paid));
+    const applied = Math.min(remaining, outstanding);
+
+    charge.paid = money(charge.paid + applied);
     remaining = money(remaining - applied);
   }
 
   const due = money(
-    charges.reduce((s, charge) => s + charge.amount - charge.paid, 0)
+    charges.reduce(
+      (sum, charge) => sum + Math.max(0, charge.amount - charge.paid),
+      0
+    )
   );
 
   const advance = money(
-    advances.reduce((s, p) => s + Number(p.data.amount || 0), 0) -
-      adjustments.reduce((s, p) => s + Number(p.data.amount || 0), 0)
+    advances.reduce((sum, p) => sum + Number(p.data.amount || 0), 0) -
+      adjustments.reduce((sum, p) => sum + Number(p.data.amount || 0), 0)
   );
 
   return {
@@ -122,14 +135,11 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
     due,
     advance,
     unappliedPayment: remaining,
-
-    // Keeps totalSales as brick sales only.
     totalSales: money(
-      sales.reduce((s, sale) => s + Number(sale.data.brickAmount || 0), 0)
+      sales.reduce((sum, sale) => sum + Number(sale.data.brickAmount || 0), 0)
     ),
-
     totalPayments: money(
-      normal.reduce((s, payment) => s + Number(payment.data.amount || 0), 0)
+      normal.reduce((sum, payment) => sum + Number(payment.data.amount || 0), 0)
     ),
   };
 }
@@ -149,6 +159,18 @@ export function cashbook(rows, openingCash, date) {
         out: 0,
         mode: d.mode,
         person: d.paidBy || d.partyName,
+      });
+    }
+
+    // Amount the customer paid directly on this delivery record.
+    if (r.kind === "delivery" && Number(d.paidAmount || 0) > 0) {
+      flows.push({
+        date: r.date,
+        label: `Delivery receipt – ${d.partyName || ""}`,
+        in: d.paidAmount,
+        out: 0,
+        mode: d.paidMode || d.mode,
+        person: d.partyName || "",
       });
     }
 
@@ -197,19 +219,19 @@ export function cashbook(rows, openingCash, date) {
     }
   }
 
-  const before = flows.filter(f => f.date < date && f.mode === "cash");
-  const day = flows.filter(f => f.date === date);
+  const before = flows.filter((f) => f.date < date && f.mode === "cash");
+  const day = flows.filter((f) => f.date === date);
 
   const opening = money(
-    openingCash + before.reduce((s, f) => s + f.in - f.out, 0)
+    openingCash + before.reduce((sum, f) => sum + f.in - f.out, 0)
   );
 
   const received = money(
-    day.filter(f => f.mode === "cash").reduce((s, f) => s + f.in, 0)
+    day.filter((f) => f.mode === "cash").reduce((sum, f) => sum + f.in, 0)
   );
 
   const paid = money(
-    day.filter(f => f.mode === "cash").reduce((s, f) => s + f.out, 0)
+    day.filter((f) => f.mode === "cash").reduce((sum, f) => sum + f.out, 0)
   );
 
   return {
