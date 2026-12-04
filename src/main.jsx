@@ -251,6 +251,54 @@ function App() {
 
   const open = (kind, title) => setModal({ kind, title });
   const records = useMemo(() => data.filter((x) => !x.voided), [data]);
+
+  // Wage payments are allocated to each worker's oldest wage entries.
+  // This Hook must remain above the login-page early return.
+  const wageBalances = useMemo(() => {
+    const wages = records
+      .filter((r) => r.kind === "wage")
+      .map((r) => ({
+        ...r,
+        owed: Number(r.data.rate || 0),
+        paid: 0,
+      }))
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          Number(a.createdAt || 0) - Number(b.createdAt || 0)
+      );
+
+    const payments = records
+      .filter((r) => r.kind === "wage-payment")
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          Number(a.createdAt || 0) - Number(b.createdAt || 0)
+      );
+
+    for (const payment of payments) {
+      let remaining = Number(payment.data.amount || 0);
+      const worker = String(payment.data.workerName || "").trim().toLowerCase();
+
+      for (const wage of wages) {
+        if (
+          String(wage.data.workerName || "").trim().toLowerCase() !== worker ||
+          remaining <= 0
+        ) {
+          continue;
+        }
+
+        const due = Math.max(0, wage.owed - wage.paid);
+        const applied = Math.min(remaining, due);
+
+        wage.paid += applied;
+        remaining -= applied;
+      }
+    }
+
+    return Object.fromEntries(wages.map((w) => [w._id, w]));
+  }, [records]);
+
   const parties = records.filter((x) => x.kind === "party");
   const partyName = (id) =>
     parties.find((x) => x._id === id)?.data.name || "—";
@@ -498,52 +546,6 @@ function App() {
     ).includes(r.kind)
   );
 
-  // Wage payment records are allocated to each worker's oldest wage entries.
-  const wageBalances = useMemo(() => {
-    const wages = records
-      .filter((r) => r.kind === "wage")
-      .map((r) => ({
-        ...r,
-        owed: Number(r.data.rate || 0),
-        paid: 0,
-      }))
-      .sort(
-        (a, b) =>
-          a.date.localeCompare(b.date) ||
-          Number(a.createdAt || 0) - Number(b.createdAt || 0)
-      );
-
-    const payments = records
-      .filter((r) => r.kind === "wage-payment")
-      .sort(
-        (a, b) =>
-          a.date.localeCompare(b.date) ||
-          Number(a.createdAt || 0) - Number(b.createdAt || 0)
-      );
-
-    for (const payment of payments) {
-      let remaining = Number(payment.data.amount || 0);
-      const worker = String(payment.data.workerName || "").trim().toLowerCase();
-
-      for (const wage of wages) {
-        if (
-          String(wage.data.workerName || "").trim().toLowerCase() !== worker ||
-          remaining <= 0
-        ) {
-          continue;
-        }
-
-        const due = Math.max(0, wage.owed - wage.paid);
-        const applied = Math.min(remaining, due);
-
-        wage.paid += applied;
-        remaining -= applied;
-      }
-    }
-
-    return Object.fromEntries(wages.map((w) => [w._id, w]));
-  }, [records]);
-
   const voidButton = (r) =>
     user.role === "owner" && !r.voided ? (
       <button onClick={() => voidRecord(r._id)}>Void</button>
@@ -633,7 +635,11 @@ function App() {
                       r.data.brickType ||
                       ""}
                   </td>
-                  <td>{rupee(r.data.amount || r.data.total || r.data.brickAmount)}</td>
+                  <td>
+                    {rupee(
+                      r.data.amount || r.data.total || r.data.brickAmount
+                    )}
+                  </td>
                 </tr>
               ))
             )}
@@ -705,9 +711,14 @@ function App() {
           </>
         )}
 
-        {["sales", "payments", "expenses", "holders", "wages", "tractors"].includes(
-          tab
-        ) && (
+        {[
+          "sales",
+          "payments",
+          "expenses",
+          "holders",
+          "wages",
+          "tractors",
+        ].includes(tab) && (
           <>
             <h1>{names[tab]}</h1>
 
@@ -759,7 +770,9 @@ function App() {
                     <tr key={r._id} className={r.voided ? "void" : ""}>
                       <td>{r.date}</td>
                       <td>{r.kind}</td>
-                      <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
+                      <td>
+                        {r.data.partyName || partyName(r.data.partyId) || "—"}
+                      </td>
                       <td>{rupee(total)}</td>
                       <td>{rupee(paid)}</td>
                       <td>{rupee(remaining)}</td>
@@ -867,7 +880,9 @@ function App() {
                   return (
                     <tr key={r._id} className={r.voided ? "void" : ""}>
                       <td>{r.date || "—"}</td>
-                      <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
+                      <td>
+                        {r.data.partyName || partyName(r.data.partyId) || "—"}
+                      </td>
                       <td>
                         {r.data.tractorName ||
                           (r.kind === "tractor" ? r.data.name : "—") ||
@@ -890,7 +905,7 @@ function App() {
                 })
               )}
 
-            {![ "sales", "wages", "tractors" ].includes(tab) &&
+            {!["sales", "wages", "tractors"].includes(tab) &&
               table(
                 ["Date", "Type", "Details", "Amount", "Status", ""],
                 rows.map((r) => (
@@ -920,7 +935,7 @@ function App() {
                     <td>{voidButton(r)}</td>
                   </tr>
                 ))
-              )}
+              }
           </>
         )}
 
