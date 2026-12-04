@@ -116,10 +116,11 @@ app.get("/api/business", async (_, res) =>
 );
 
 app.patch("/api/business", owner, async (req, res) => {
-  const b = await Business.findOneAndUpdate({}, { $set: req.body }, {
-    new: true,
-    upsert: true,
-  });
+  const b = await Business.findOneAndUpdate(
+    {},
+    { $set: req.body },
+    { new: true, upsert: true }
+  );
 
   await audit(req.user.name, "Business settings changed");
   res.json(b);
@@ -201,16 +202,21 @@ app.post("/api/records/:kind", async (req, res) => {
   }
 
   if (kind === "sale") {
+    const paidAmount = Number(data.paidAmount || 0);
+
     if (
       !data.partyId ||
       !["Awaal", "Doem", "Teem"].includes(data.brickType) ||
       !positive(data.quantity) ||
       !positive(data.rate) ||
-      Number(data.deliveryCharge || 0) < 0
+      !Number.isFinite(Number(data.deliveryCharge || 0)) ||
+      Number(data.deliveryCharge || 0) < 0 ||
+      !Number.isFinite(paidAmount) ||
+      paidAmount < 0
     ) {
       return res.status(400).json({
         error:
-          "Sale needs party, brick type, quantity, rate and non-negative delivery charge",
+          "Sale needs party, brick type, quantity, rate, non-negative delivery charge and paid amount",
       });
     }
 
@@ -218,6 +224,21 @@ app.post("/api/records/:kind", async (req, res) => {
       (Number(data.quantity) / 1000) * Number(data.rate)
     );
     data.total = money(data.brickAmount + Number(data.deliveryCharge || 0));
+
+    if (paidAmount > data.total) {
+      return res.status(400).json({
+        error: "Paid amount cannot exceed sale total",
+      });
+    }
+
+    if (paidAmount > 0 && !["cash", "online"].includes(data.paidMode)) {
+      return res.status(400).json({
+        error: "Choose cash or online for the sale payment",
+      });
+    }
+
+    data.paidAmount = money(paidAmount);
+    data.paidMode = paidAmount > 0 ? data.paidMode : "";
   }
 
   if (
