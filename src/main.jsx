@@ -12,6 +12,7 @@ const api = async (path, opts = {}) => {
       ...(opts.headers || {}),
     },
   });
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Request failed");
   return data;
@@ -128,6 +129,7 @@ function App() {
     api("/setup-status")
       .then((x) => setSetup(!x.setup))
       .catch(() => {});
+
     if (localStorage.getItem("bh_token")) load();
   }, []);
 
@@ -175,6 +177,7 @@ function App() {
     e.preventDefault();
     setError("");
     const f = new FormData(e.currentTarget);
+
     try {
       const r = await api(setup ? "/setup" : "/login", {
         method: "POST",
@@ -184,6 +187,7 @@ function App() {
           businessName: f.get("businessName"),
         }),
       });
+
       localStorage.setItem("bh_token", r.token);
       await load();
     } catch (x) {
@@ -195,6 +199,7 @@ function App() {
     e.preventDefault();
     setBusy(true);
     setError("");
+
     const f = new FormData(e.currentTarget);
     const raw = Object.fromEntries(f.entries());
     const kind = modal.kind;
@@ -206,18 +211,26 @@ function App() {
         raw.rate = Number(raw.rate);
         raw.deliveryCharge = Number(raw.deliveryCharge || 0);
         raw.partyId = String(raw.partyId);
-        raw.partyName = data.find((x) => x._id === raw.partyId)?.data.name || "";
+        raw.partyName =
+          data.find((x) => x._id === raw.partyId)?.data.name || "";
       }
 
       if (kind === "delivery") {
         raw.partyId = String(raw.partyId);
-        raw.partyName = data.find((x) => x._id === raw.partyId)?.data.name || "";
+        raw.partyName =
+          data.find((x) => x._id === raw.partyId)?.data.name || "";
         raw.quantity = Number(raw.quantity || 0);
         raw.charge = Number(raw.charge || 0);
+        raw.paidAmount = Number(raw.paidAmount || 0);
       }
 
       if (["payment", "expense", "holder-tx", "wage-payment"].includes(kind)) {
         raw.amount = Number(raw.amount);
+      }
+
+      if (kind === "wage") {
+        raw.quantity = Number(raw.quantity || 0);
+        raw.rate = Number(raw.rate);
       }
 
       if (kind === "party") raw.openingDue = Number(raw.openingDue || 0);
@@ -226,6 +239,7 @@ function App() {
         method: "POST",
         body: JSON.stringify({ date: raw.date || today(), data: raw }),
       });
+
       setModal(null);
       await refresh();
     } catch (x) {
@@ -238,10 +252,12 @@ function App() {
   const open = (kind, title) => setModal({ kind, title });
   const records = useMemo(() => data.filter((x) => !x.voided), [data]);
   const parties = records.filter((x) => x.kind === "party");
-  const partyName = (id) => parties.find((x) => x._id === id)?.data.name || "—";
+  const partyName = (id) =>
+    parties.find((x) => x._id === id)?.data.name || "—";
 
   const voidRecord = async (id) => {
     if (!confirm("Void this entry? It will remain in the audit history.")) return;
+
     try {
       await api(`/records/${id}/void`, {
         method: "POST",
@@ -260,23 +276,26 @@ function App() {
     </div>
   );
 
-  if (!user)
+  if (!user) {
     return (
       <main className="auth">
         <form className="panel" onSubmit={sign}>
           <div className="logo">भट्ठा हिसाब</div>
           <h1>{setup ? "Create owner account" : "Sign in"}</h1>
           <p>One shared account for your brickfield</p>
+
           <label>
             Name
             <input name="name" required autoComplete="username" />
           </label>
+
           {setup && (
             <label>
               Business name
               <input name="businessName" placeholder="My Brickfield" />
             </label>
           )}
+
           <label>
             4–6 digit PIN
             <input
@@ -289,11 +308,16 @@ function App() {
               inputMode="numeric"
             />
           </label>
-          <button className="primary">{setup ? "Create account" : "Login"}</button>
+
+          <button className="primary">
+            {setup ? "Create account" : "Login"}
+          </button>
+
           {error && <p className="error">{error}</p>}
         </form>
       </main>
     );
+  }
 
   const nav = [
     "home",
@@ -340,14 +364,24 @@ function App() {
     payment: [
       ["date", "date", t.date],
       ["partyId", "select", t.party, parties.map((p) => [p._id, p.data.name])],
-      ["paymentType", "select", "Payment type", ["payment", "advance", "advance-adjustment"]],
+      [
+        "paymentType",
+        "select",
+        "Payment type",
+        ["payment", "advance", "advance-adjustment"],
+      ],
       ["amount", "number", t.amount],
       ["mode", "select", "Mode", ["cash", "online"]],
       ["paidBy", "text", "Received from / reference"],
     ],
     expense: [
       ["date", "date", t.date],
-      ["category", "select", "Expense category", ["Bhusa", "Soil", "Fuel", "Diesel", "Coal", "Repair", "Other"]],
+      [
+        "category",
+        "select",
+        "Expense category",
+        ["Bhusa", "Soil", "Fuel", "Diesel", "Coal", "Repair", "Other"],
+      ],
       ["amount", "number", t.amount],
       ["paidTo", "text", "Paid to"],
       ["status", "select", t.status, ["paid", "unpaid"]],
@@ -379,13 +413,20 @@ function App() {
       ["location", "text", "Delivery location"],
       ["quantity", "number", t.quantity],
       ["charge", "number", "Transport charge"],
+      ["paidAmount", "number", "Amount customer paid"],
+      ["paidMode", "select", "Payment mode", ["cash", "online"]],
     ],
     wage: [
       ["date", "date", t.date],
       ["workerName", "text", "Worker name"],
-      ["wageType", "select", "Wage type", ["fixed-weekly", "per-1000", "work-based"]],
+      [
+        "wageType",
+        "select",
+        "Wage type",
+        ["fixed-weekly", "per-1000", "work-based"],
+      ],
       ["quantity", "number", "Bricks / work quantity"],
-      ["rate", "number", "Weekly amount / rate"],
+      ["rate", "number", "Total wage amount owed"],
     ],
     "wage-payment": [
       ["date", "date", t.date],
@@ -405,11 +446,21 @@ function App() {
       : tab === "expenses"
       ? [["expense", "Add expense"]]
       : tab === "holders"
-      ? [["holder", "Add person"], ["holder-tx", "Record money movement"]]
+      ? [
+          ["holder", "Add person"],
+          ["holder-tx", "Record money movement"],
+        ]
       : tab === "wages"
-      ? [["wage", "Add wage"], ["wage-payment", "Pay wages"]]
+      ? [
+          ["wage", "Add wage"],
+          ["wage-payment", "Pay wages"],
+        ]
       : tab === "tractors"
-      ? [["tractor", "Add tractor"], ["driver", "Add driver"], ["delivery", "Record delivery"]]
+      ? [
+          ["tractor", "Add tractor"],
+          ["driver", "Add driver"],
+          ["delivery", "Record delivery"],
+        ]
       : [];
 
   const table = (heads, rows) => (
@@ -419,23 +470,79 @@ function App() {
           <tr>{heads.map((h) => <th key={h}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.length ? rows : <tr><td colSpan={heads.length} className="empty">{t.noData}</td></tr>}
+          {rows.length ? (
+            rows
+          ) : (
+            <tr>
+              <td colSpan={heads.length} className="empty">
+                {t.noData}
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>
   );
 
   const rows = records.filter((r) =>
-    ({
-      parties: ["party"],
-      sales: ["sale"],
-      payments: ["payment"],
-      expenses: ["expense"],
-      holders: ["holder", "holder-tx"],
-      wages: ["wage", "wage-payment"],
-      tractors: ["tractor", "driver", "delivery"],
-    }[tab] || []).includes(r.kind)
+    (
+      {
+        parties: ["party"],
+        sales: ["sale"],
+        payments: ["payment"],
+        expenses: ["expense"],
+        holders: ["holder", "holder-tx"],
+        wages: ["wage", "wage-payment"],
+        tractors: ["tractor", "driver", "delivery"],
+      }[tab] || []
+    ).includes(r.kind)
   );
+
+  // Wage payment records are allocated to each worker's oldest wage entries.
+  const wageBalances = useMemo(() => {
+    const wages = records
+      .filter((r) => r.kind === "wage")
+      .map((r) => ({
+        ...r,
+        owed: Number(r.data.rate || 0),
+        paid: 0,
+      }))
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          Number(a.createdAt || 0) - Number(b.createdAt || 0)
+      );
+
+    const payments = records
+      .filter((r) => r.kind === "wage-payment")
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          Number(a.createdAt || 0) - Number(b.createdAt || 0)
+      );
+
+    for (const payment of payments) {
+      let remaining = Number(payment.data.amount || 0);
+      const worker = String(payment.data.workerName || "").trim().toLowerCase();
+
+      for (const wage of wages) {
+        if (
+          String(wage.data.workerName || "").trim().toLowerCase() !== worker ||
+          remaining <= 0
+        ) {
+          continue;
+        }
+
+        const due = Math.max(0, wage.owed - wage.paid);
+        const applied = Math.min(remaining, due);
+
+        wage.paid += applied;
+        remaining -= applied;
+      }
+    }
+
+    return Object.fromEntries(wages.map((w) => [w._id, w]));
+  }, [records]);
 
   const voidButton = (r) =>
     user.role === "owner" && !r.voided ? (
@@ -447,14 +554,23 @@ function App() {
       <header>
         <div>
           <b>भट्ठा हिसाब</b>
-          <small>{user.name} · {user.role}</small>
+          <small>
+            {user.name} · {user.role}
+          </small>
         </div>
+
         <div className="head-actions">
           <select value={lang} onChange={(e) => setLang(e.target.value)}>
             <option value="hi">हिंदी</option>
             <option value="en">English</option>
           </select>
-          <button onClick={() => { localStorage.removeItem("bh_token"); setUser(null); }}>
+
+          <button
+            onClick={() => {
+              localStorage.removeItem("bh_token");
+              setUser(null);
+            }}
+          >
             {t.logout}
           </button>
         </div>
@@ -462,19 +578,28 @@ function App() {
 
       <nav>
         {nav.map((n) => (
-          <button className={tab === n ? "active" : ""} key={n} onClick={() => setTab(n)}>
+          <button
+            className={tab === n ? "active" : ""}
+            key={n}
+            onClick={() => setTab(n)}
+          >
             {names[n]}
           </button>
         ))}
       </nav>
 
       <main>
-        {error && <div className="error-banner" onClick={() => setError("")}>{error} ×</div>}
+        {error && (
+          <div className="error-banner" onClick={() => setError("")}>
+            {error} ×
+          </div>
+        )}
 
         {tab === "home" && (
           <>
             <h1>{t.home}</h1>
             <p className="muted">Daily sales · {dash?.date}</p>
+
             <div className="metrics">
               {(dash?.types || []).map((x) => (
                 <div className="metric" key={x.type}>
@@ -484,20 +609,30 @@ function App() {
                 </div>
               ))}
             </div>
+
             <div className="metrics">
               {moneyCard("Today's total sales", dash?.totalSales)}
               {moneyCard(t.due, dash?.outstanding)}
               {moneyCard(t.advance, dash?.advances)}
               {moneyCard("Unpaid expenses", dash?.unpaidExpenses)}
             </div>
+
             <h2>Recent entries</h2>
+
             {table(
               ["Date", "Entry", "Details", "Amount"],
               records.slice(0, 12).map((r) => (
                 <tr key={r._id}>
                   <td>{r.date}</td>
                   <td>{r.kind}</td>
-                  <td>{r.data.name || r.data.partyName || r.data.category || r.data.workerName || r.data.brickType || ""}</td>
+                  <td>
+                    {r.data.name ||
+                      r.data.partyName ||
+                      r.data.category ||
+                      r.data.workerName ||
+                      r.data.brickType ||
+                      ""}
+                  </td>
                   <td>{rupee(r.data.amount || r.data.total || r.data.brickAmount)}</td>
                 </tr>
               ))
@@ -508,11 +643,19 @@ function App() {
         {tab === "parties" && (
           <>
             <h1>{t.parties}</h1>
+
             <div className="actions">
               {addButtons.map(([k, l]) => (
-                <button className="primary" onClick={() => open(k, l)}>{t.add} {l}</button>
+                <button
+                  className="primary"
+                  onClick={() => open(k, l)}
+                  key={k}
+                >
+                  {t.add} {l}
+                </button>
               ))}
             </div>
+
             {table(
               ["Name", "Kind", "Opening due", "Open ledger"],
               parties.map((p) => (
@@ -521,18 +664,38 @@ function App() {
                   <td>{p.data.partyType}</td>
                   <td>{rupee(p.data.openingDue)}</td>
                   <td>
-                    <button onClick={async () => {
-                      const l = await api("/ledger/" + p._id);
-                      alert(
-                        `${p.data.name}\nDue: ${rupee(l.due)}\nAdvance: ${rupee(l.advance)}\nSales: ${rupee(l.totalSales)}\nPayments: ${rupee(l.totalPayments)}\n\n` +
-                        l.charges.map((c) => {
-                          const remaining = Math.max(0, Number(c.amount || 0) - Number(c.paid || 0));
-                          const paid = Number(c.paid || 0);
-                          const status = remaining <= 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid";
-                          return `${c.date} ${c.label}: ${status} | Paid ${rupee(paid)} | Due ${rupee(remaining)}`;
-                        }).join("\n")
-                      );
-                    }}>
+                    <button
+                      onClick={async () => {
+                        const l = await api("/ledger/" + p._id);
+
+                        alert(
+                          `${p.data.name}\nDue: ${rupee(l.due)}\nAdvance: ${rupee(
+                            l.advance
+                          )}\nSales: ${rupee(l.totalSales)}\nPayments: ${rupee(
+                            l.totalPayments
+                          )}\n\n` +
+                            l.charges
+                              .map((c) => {
+                                const remaining = Math.max(
+                                  0,
+                                  Number(c.amount || 0) - Number(c.paid || 0)
+                                );
+                                const paid = Number(c.paid || 0);
+                                const status =
+                                  remaining <= 0
+                                    ? "Paid"
+                                    : paid > 0
+                                    ? "Partially Paid"
+                                    : "Unpaid";
+
+                                return `${c.date} ${c.label}: ${status} | Paid ${rupee(
+                                  paid
+                                )} | Due ${rupee(remaining)}`;
+                              })
+                              .join("\n")
+                        );
+                      }}
+                    >
                       View ledger
                     </button>
                   </td>
@@ -542,113 +705,222 @@ function App() {
           </>
         )}
 
-        {["sales", "payments", "expenses", "holders", "wages", "tractors"].includes(tab) && (
+        {["sales", "payments", "expenses", "holders", "wages", "tractors"].includes(
+          tab
+        ) && (
           <>
             <h1>{names[tab]}</h1>
+
             <div className="actions">
               {addButtons.map(([k, l]) => (
-                <button className="primary" onClick={() => open(k, l)}>{t.add} {l}</button>
+                <button
+                  className="primary"
+                  onClick={() => open(k, l)}
+                  key={k}
+                >
+                  {t.add} {l}
+                </button>
               ))}
             </div>
 
-            {tab === "sales" && table(
-              ["Date", "Type", "Customer Name", "Total", "Paid", "Remaining", "Status", ""],
-              rows.map((r) => {
-                const ledger = ledgerByParty[String(r.data.partyId)];
-                const saleCharges = ledger?.charges.filter(
-                  (c) => String(c.source) === String(r._id)
-                ) || [];
+            {tab === "sales" &&
+              table(
+                [
+                  "Date",
+                  "Type",
+                  "Customer Name",
+                  "Total",
+                  "Paid",
+                  "Remaining",
+                  "Status",
+                  "",
+                ],
+                rows.map((r) => {
+                  const ledger = ledgerByParty[String(r.data.partyId)];
+                  const saleCharges =
+                    ledger?.charges.filter(
+                      (c) => String(c.source) === String(r._id)
+                    ) || [];
 
-                const total = Number(r.data.total || 0);
-                const paid = saleCharges.reduce((sum, c) => sum + Number(c.paid || 0), 0);
-                const remaining = Math.max(0, total - paid);
+                  const total = Number(r.data.total || 0);
+                  const paid = saleCharges.reduce(
+                    (sum, c) => sum + Number(c.paid || 0),
+                    0
+                  );
+                  const remaining = Math.max(0, total - paid);
+                  const status =
+                    remaining <= 0
+                      ? "Paid"
+                      : paid > 0
+                      ? "Partially Paid"
+                      : "Unpaid";
 
-                const status =
-                  remaining <= 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid";
+                  return (
+                    <tr key={r._id} className={r.voided ? "void" : ""}>
+                      <td>{r.date}</td>
+                      <td>{r.kind}</td>
+                      <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
+                      <td>{rupee(total)}</td>
+                      <td>{rupee(paid)}</td>
+                      <td>{rupee(remaining)}</td>
+                      <td>{status}</td>
+                      <td>{voidButton(r)}</td>
+                    </tr>
+                  );
+                })
+              )}
 
-                return (
+            {tab === "wages" &&
+              table(
+                [
+                  "Date",
+                  "Type",
+                  "Labour Name",
+                  "Wage Details",
+                  "Amount",
+                  "Paid",
+                  "Due / Status",
+                  "",
+                ],
+                rows.map((r) => {
+                  const wage = r.kind === "wage" ? wageBalances[r._id] : null;
+                  const owed = wage?.owed ?? Number(r.data.amount || 0);
+                  const paid = wage?.paid ?? 0;
+                  const due = Math.max(0, owed - paid);
+
+                  const status =
+                    r.kind === "wage-payment"
+                      ? "Payment recorded"
+                      : due <= 0
+                      ? "Paid"
+                      : paid > 0
+                      ? "Partially paid"
+                      : "Unpaid";
+
+                  return (
+                    <tr key={r._id} className={r.voided ? "void" : ""}>
+                      <td>{r.date}</td>
+                      <td>{r.kind}</td>
+                      <td>{r.data.workerName || "—"}</td>
+                      <td>
+                        {r.data.wageType || ""}
+                        {r.data.quantity != null
+                          ? ` · Quantity: ${r.data.quantity}`
+                          : ""}
+                        {r.data.rate != null
+                          ? ` · Wage owed: ${rupee(r.data.rate)}`
+                          : ""}
+                        {r.data.mode ? ` · ${r.data.mode}` : ""}
+                      </td>
+                      <td>
+                        {rupee(r.kind === "wage" ? owed : r.data.amount)}
+                      </td>
+                      <td>{r.kind === "wage" ? rupee(paid) : "—"}</td>
+                      <td>
+                        {r.kind === "wage"
+                          ? `${rupee(due)} · ${status}`
+                          : status}
+                      </td>
+                      <td>{voidButton(r)}</td>
+                    </tr>
+                  );
+                })
+              )}
+
+            {tab === "tractors" &&
+              table(
+                [
+                  "Date",
+                  "Party",
+                  "Tractor",
+                  "Driver",
+                  "Delivery Location",
+                  "Quantity",
+                  "Transport Charge",
+                  "Paid",
+                  "Due",
+                  "Status",
+                  "",
+                ],
+                rows.map((r) => {
+                  const ledger = ledgerByParty[String(r.data.partyId)];
+                  const deliveryCharge =
+                    r.kind === "delivery"
+                      ? ledger?.charges.find(
+                          (c) => String(c.source) === String(r._id)
+                        )
+                      : null;
+
+                  const charge = Number(r.data.charge || 0);
+                  const paid = Number(deliveryCharge?.paid || 0);
+                  const remaining = Math.max(0, charge - paid);
+
+                  const status =
+                    r.kind !== "delivery"
+                      ? "—"
+                      : remaining <= 0
+                      ? "Paid"
+                      : paid > 0
+                      ? "Partially Paid"
+                      : "Unpaid";
+
+                  return (
+                    <tr key={r._id} className={r.voided ? "void" : ""}>
+                      <td>{r.date || "—"}</td>
+                      <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
+                      <td>
+                        {r.data.tractorName ||
+                          (r.kind === "tractor" ? r.data.name : "—") ||
+                          "—"}
+                      </td>
+                      <td>
+                        {r.data.driverName ||
+                          (r.kind === "driver" ? r.data.name : "—") ||
+                          "—"}
+                      </td>
+                      <td>{r.data.location || "—"}</td>
+                      <td>{r.data.quantity ?? "—"}</td>
+                      <td>{r.kind === "delivery" ? rupee(charge) : "—"}</td>
+                      <td>{r.kind === "delivery" ? rupee(paid) : "—"}</td>
+                      <td>{r.kind === "delivery" ? rupee(remaining) : "—"}</td>
+                      <td>{r.voided ? "VOID" : status}</td>
+                      <td>{voidButton(r)}</td>
+                    </tr>
+                  );
+                })
+              )}
+
+            {![ "sales", "wages", "tractors" ].includes(tab) &&
+              table(
+                ["Date", "Type", "Details", "Amount", "Status", ""],
+                rows.map((r) => (
                   <tr key={r._id} className={r.voided ? "void" : ""}>
                     <td>{r.date}</td>
                     <td>{r.kind}</td>
-                    <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
-                    <td>{rupee(total)}</td>
-                    <td>{rupee(paid)}</td>
-                    <td>{rupee(remaining)}</td>
-                    <td>{status}</td>
+                    <td>
+                      {r.data.name ||
+                        r.data.personName ||
+                        r.data.partyName ||
+                        partyName(r.data.partyId) ||
+                        r.data.category ||
+                        r.data.workerName ||
+                        r.data.brickType ||
+                        r.data.tractorName ||
+                        ""}
+                    </td>
+                    <td>
+                      {rupee(
+                        r.data.amount ||
+                          r.data.total ||
+                          r.data.brickAmount ||
+                          r.data.charge
+                      )}
+                    </td>
+                    <td>{r.voided ? "VOID" : r.data.status || ""}</td>
                     <td>{voidButton(r)}</td>
                   </tr>
-                );
-              })
-            )}
-
-            {tab === "wages" && table(
-              ["Date", "Type", "Labour Name", "Wage Details", "Amount", "Status", ""],
-              rows.map((r) => (
-                <tr key={r._id} className={r.voided ? "void" : ""}>
-                  <td>{r.date}</td>
-                  <td>{r.kind}</td>
-                  <td>{r.data.workerName || "—"}</td>
-                  <td>
-                    {r.data.wageType || ""}
-                    {r.data.quantity != null ? ` · Quantity: ${r.data.quantity}` : ""}
-                    {r.data.rate != null ? ` · Rate: ${rupee(r.data.rate)}` : ""}
-                    {r.data.mode ? ` · ${r.data.mode}` : ""}
-                  </td>
-                  <td>{rupee(r.data.amount || r.data.total || r.data.rate)}</td>
-                  <td>{r.voided ? "VOID" : r.data.status || "—"}</td>
-                  <td>{voidButton(r)}</td>
-                </tr>
-              ))
-            )}
-
-            {tab === "tractors" && table(
-              ["Date", "Party", "Tractor", "Driver", "Delivery Location", "Quantity", "Transport Charge", "Status", ""],
-              rows.map((r) => {
-                const ledger = ledgerByParty[String(r.data.partyId)];
-                const deliveryCharge = r.kind === "delivery"
-                  ? ledger?.charges.find((c) => String(c.source) === String(r._id))
-                  : null;
-
-                const charge = Number(r.data.charge || 0);
-                const paid = Number(deliveryCharge?.paid || 0);
-                const remaining = Math.max(0, charge - paid);
-                const status = r.kind !== "delivery"
-                  ? "—"
-                  : remaining <= 0
-                  ? "Paid"
-                  : paid > 0
-                  ? "Partially Paid"
-                  : "Unpaid";
-
-                return (
-                  <tr key={r._id} className={r.voided ? "void" : ""}>
-                    <td>{r.date || "—"}</td>
-                    <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
-                    <td>{r.data.tractorName || (r.kind === "tractor" ? r.data.name : "—") || "—"}</td>
-                    <td>{r.data.driverName || (r.kind === "driver" ? r.data.name : "—") || "—"}</td>
-                    <td>{r.data.location || "—"}</td>
-                    <td>{r.data.quantity ?? "—"}</td>
-                    <td>{r.kind === "delivery" ? rupee(charge) : "—"}</td>
-                    <td>{r.voided ? "VOID" : status}</td>
-                    <td>{voidButton(r)}</td>
-                  </tr>
-                );
-              })
-            )}
-
-            {![ "sales", "wages", "tractors" ].includes(tab) && table(
-              ["Date", "Type", "Details", "Amount", "Status", ""],
-              rows.map((r) => (
-                <tr key={r._id} className={r.voided ? "void" : ""}>
-                  <td>{r.date}</td>
-                  <td>{r.kind}</td>
-                  <td>{r.data.name || r.data.personName || r.data.partyName || partyName(r.data.partyId) || r.data.category || r.data.workerName || r.data.brickType || r.data.tractorName || ""}</td>
-                  <td>{rupee(r.data.amount || r.data.total || r.data.brickAmount || r.data.charge)}</td>
-                  <td>{r.voided ? "VOID" : r.data.status || ""}</td>
-                  <td>{voidButton(r)}</td>
-                </tr>
-              ))
-            )}
+                ))
+              )}
           </>
         )}
 
@@ -657,26 +929,41 @@ function App() {
         {tab === "settings" && (
           <>
             <h1>{t.settings}</h1>
-            <p>Signed in as {user.name} ({user.role}). All entries are stored centrally in MongoDB and shared across logged-in devices.</p>
-            <button onClick={async () => {
-              const b = await api("/backup");
-              const blob = new Blob([JSON.stringify(b, null, 2)], { type: "application/json" });
-              const a = document.createElement("a");
-              a.href = URL.createObjectURL(blob);
-              a.download = "bhatta-hisab-backup.json";
-              a.click();
-            }}>
+            <p>
+              Signed in as {user.name} ({user.role}). All entries are stored
+              centrally in MongoDB and shared across logged-in devices.
+            </p>
+
+            <button
+              onClick={async () => {
+                const b = await api("/backup");
+                const blob = new Blob([JSON.stringify(b, null, 2)], {
+                  type: "application/json",
+                });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = "bhatta-hisab-backup.json";
+                a.click();
+              }}
+            >
               Download full backup
             </button>
+
             {user.role === "owner" && (
-              <button onClick={async () => {
-                const name = prompt("Accountant name");
-                const pin = prompt("Temporary 4–6 digit PIN");
-                if (name && pin) {
-                  await api("/users", { method: "POST", body: JSON.stringify({ name, pin }) });
-                  alert("Accountant added");
-                }
-              }}>
+              <button
+                onClick={async () => {
+                  const name = prompt("Accountant name");
+                  const pin = prompt("Temporary 4–6 digit PIN");
+
+                  if (name && pin) {
+                    await api("/users", {
+                      method: "POST",
+                      body: JSON.stringify({ name, pin }),
+                    });
+                    alert("Accountant added");
+                  }
+                }}
+              >
                 Add accountant
               </button>
             )}
@@ -688,32 +975,61 @@ function App() {
         <div className="overlay">
           <form className="dialog" onSubmit={submit}>
             <h2>{modal.title}</h2>
+
             {(formFields[modal.kind] || []).map(([key, type, label, opts]) => (
               <label key={key}>
                 {label}
+
                 {type === "select" ? (
                   <select name={key} required>
                     {(opts || []).map((o) =>
-                      Array.isArray(o)
-                        ? <option key={o[0]} value={o[0]}>{o[1]}</option>
-                        : <option key={o}>{o}</option>
+                      Array.isArray(o) ? (
+                        <option key={o[0]} value={o[0]}>
+                          {o[1]}
+                        </option>
+                      ) : (
+                        <option key={o}>{o}</option>
+                      )
                     )}
                   </select>
                 ) : (
                   <input
                     name={key}
                     type={type}
-                    required={![ "note", "tractorName", "paidTo", "paidBy", "category", "driverName", "location" ].includes(key)}
-                    defaultValue={type === "date" ? today() : key === "deliveryCharge" ? "0" : ""}
+                    required={
+                      ![
+                        "note",
+                        "tractorName",
+                        "paidTo",
+                        "paidBy",
+                        "category",
+                        "driverName",
+                        "location",
+                        "paidAmount",
+                      ].includes(key)
+                    }
+                    defaultValue={
+                      type === "date"
+                        ? today()
+                        : ["deliveryCharge", "paidAmount"].includes(key)
+                        ? "0"
+                        : ""
+                    }
                     step={type === "number" ? "0.01" : undefined}
                   />
                 )}
               </label>
             ))}
+
             <div className="actions">
-              <button className="primary" disabled={busy}>{busy ? "Saving…" : t.save}</button>
-              <button type="button" onClick={() => setModal(null)}>{t.cancel}</button>
+              <button className="primary" disabled={busy}>
+                {busy ? "Saving…" : t.save}
+              </button>
+              <button type="button" onClick={() => setModal(null)}>
+                {t.cancel}
+              </button>
             </div>
+
             {error && <p className="error">{error}</p>}
           </form>
         </div>
@@ -726,16 +1042,36 @@ function Reports() {
   const [from, setFrom] = useState("2027-04-01");
   const [to, setTo] = useState(today());
   const [r, setR] = useState(null);
-  const run = () => api(`/reports/summary?from=${from}&to=${to}`).then(setR);
+
+  const run = () =>
+    api(`/reports/summary?from=${from}&to=${to}`).then(setR);
 
   return (
     <>
       <h1>Reports</h1>
+
       <div className="filters">
-        <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label>
+          From
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+
+        <label>
+          To
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+
         <button onClick={run}>Generate</button>
       </div>
+
       {r && (
         <div className="metrics">
           {Object.entries(r)
@@ -753,7 +1089,9 @@ function Reports() {
 }
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("/sw.js").catch(() => {})
+  );
 }
 
 createRoot(document.getElementById("root")).render(<App />);
