@@ -1,12 +1,19 @@
-export const money = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+export const money = n =>
+  Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
 export const active = rows => rows.filter(r => !r.voided);
 
 export function partyLedger(partyId, rows, asOf = "9999-12-31") {
   const relevant = active(rows).filter(r => r.date <= asOf);
 
   const sales = relevant
-    .filter(r => r.kind === "sale" && String(r.data.partyId) === String(partyId))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    .filter(
+      r => r.kind === "sale" && String(r.data.partyId) === String(partyId)
+    )
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || a.createdAt - b.createdAt
+    );
 
   const deliveries = relevant
     .filter(
@@ -15,17 +22,23 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
         String(r.data.partyId) === String(partyId) &&
         Number(r.data.charge || 0) > 0
     )
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || a.createdAt - b.createdAt
+    );
 
   const payments = relevant.filter(
     r => r.kind === "payment" && String(r.data.partyId) === String(partyId)
   );
 
   const advances = payments.filter(r => r.data.paymentType === "advance");
-  const adjustments = payments.filter(r => r.data.paymentType === "advance-adjustment");
+  const adjustments = payments.filter(
+    r => r.data.paymentType === "advance-adjustment"
+  );
   const normal = payments.filter(r => r.data.paymentType === "payment");
 
   const charges = [];
+
   const party = relevant.find(
     r => r.kind === "party" && String(r._id) === String(partyId)
   );
@@ -53,7 +66,9 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
 
     if (Number(sale.data.deliveryCharge) > 0) {
       charges.push({
-        label: `Tractor delivery${sale.data.tractorName ? " – " + sale.data.tractorName : ""}`,
+        label: `Tractor delivery${
+          sale.data.tractorName ? " – " + sale.data.tractorName : ""
+        }`,
         date: sale.date,
         amount: money(sale.data.deliveryCharge),
         paid: 0,
@@ -65,7 +80,9 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
 
   for (const delivery of deliveries) {
     charges.push({
-      label: `Tractor delivery${delivery.data.tractorName ? " – " + delivery.data.tractorName : ""}`,
+      label: `Tractor delivery${
+        delivery.data.tractorName ? " – " + delivery.data.tractorName : ""
+      }`,
       date: delivery.date,
       amount: money(delivery.data.charge),
       paid: 0,
@@ -85,13 +102,15 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
     normal.reduce((s, p) => s + Number(p.data.amount || 0), 0)
   );
 
-  for (const c of charges) {
-    const applied = Math.min(remaining, c.amount);
-    c.paid = money(applied);
+  for (const charge of charges) {
+    const applied = Math.min(remaining, charge.amount);
+    charge.paid = money(applied);
     remaining = money(remaining - applied);
   }
 
-  const due = money(charges.reduce((s, c) => s + c.amount - c.paid, 0));
+  const due = money(
+    charges.reduce((s, charge) => s + charge.amount - charge.paid, 0)
+  );
 
   const advance = money(
     advances.reduce((s, p) => s + Number(p.data.amount || 0), 0) -
@@ -103,17 +122,14 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
     due,
     advance,
     unappliedPayment: remaining,
+
+    // Keeps totalSales as brick sales only.
     totalSales: money(
-      sales.reduce(
-        (s, x) =>
-          s +
-          Number(x.data.brickAmount || 0) +
-          Number(x.data.deliveryCharge || 0),
-        0
-      ) + deliveries.reduce((s, x) => s + Number(x.data.charge || 0), 0)
+      sales.reduce((s, sale) => s + Number(sale.data.brickAmount || 0), 0)
     ),
+
     totalPayments: money(
-      normal.reduce((s, x) => s + Number(x.data.amount || 0), 0)
+      normal.reduce((s, payment) => s + Number(payment.data.amount || 0), 0)
     ),
   };
 }
