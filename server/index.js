@@ -131,7 +131,22 @@ app.get("/api/backup", owner, async (_,res) => {
 });
 app.get("/api/audit", owner, async (_,res) => res.json(await Audit.find().sort({at:-1}).limit(500).lean()));
 
-app.use((err,req,res,next)=>{ console.error(err); res.status(500).json({error:"Server error. Check server logs."}); });
+
+const path = await import("node:path");
+const { fileURLToPath } = await import("node:url");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+app.use(express.static(path.resolve(__dirname, "../dist")));
+
+app.get("*", (req, res) => {
+  res.sendFile(path.resolve(__dirname, "../dist/index.html"));
+});
+
+app.use((err,req,res,next)=>{ 
+  console.error(err); 
+  res.status(500).json({error:"Server error. Check server logs."}); 
+});
+
 const port=process.env.PORT||4000;
 await mongoose.connect(process.env.MONGODB_URI);
 app.listen(port,()=>console.log(`Bhatta Hisab API listening on ${port}`));
