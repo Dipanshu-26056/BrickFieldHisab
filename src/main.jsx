@@ -408,6 +408,7 @@ function App() {
       ["rate", "number", t.rate],
       ["deliveryCharge", "number", t.delivery],
       ["paidAmount", "number", "जमा राशि / Paid amount"],
+      ["paidMode", "select", "Payment mode", ["cash", "online"]],
       ["tractorName", "text", t.tractor],
       ["note", "text", "Note"],
     ],
