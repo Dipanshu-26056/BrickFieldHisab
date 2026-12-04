@@ -207,13 +207,46 @@ function App() {
 
     try {
       if (kind === "sale") {
+        const customerName = String(raw.customerName || "").trim();
+
+        if (!customerName) {
+          throw new Error("Enter a customer name");
+        }
+
+        // Match an existing customer by name, ignoring case and extra spaces.
+        let party = parties.find(
+          (p) =>
+            String(p.data.name || "").trim().toLowerCase() ===
+              customerName.toLowerCase() &&
+            String(p.data.partyType || "").toLowerCase() === "customer"
+        );
+
+        // Create the customer if they do not already exist.
+        if (!party) {
+          party = await api("/records/party", {
+            method: "POST",
+            body: JSON.stringify({
+              date: raw.date || today(),
+              data: {
+                name: customerName,
+                partyType: "customer",
+                openingDue: 0,
+              },
+            }),
+          });
+
+          setData((current) => [...current, party]);
+        }
+
+        // Link the sale to the customer's actual record ID.
+        raw.partyId = String(party._id);
+        raw.partyName = party.data.name;
+        delete raw.customerName;
+
         raw.quantity = Number(raw.quantity);
         raw.rate = Number(raw.rate);
         raw.deliveryCharge = Number(raw.deliveryCharge || 0);
         raw.paidAmount = Number(raw.paidAmount || 0);
-        raw.partyId = String(raw.partyId);
-        raw.partyName =
-          data.find((x) => x._id === raw.partyId)?.data.name || "";
       }
 
       if (kind === "delivery") {
@@ -402,7 +435,7 @@ function App() {
     ],
     sale: [
       ["date", "date", t.date],
-      ["partyId", "select", t.party, parties.map((p) => [p._id, p.data.name])],
+      ["customerName", "text", "Customer name"],
       ["brickType", "select", "Brick type", ["Awaal", "Doem", "Teem"]],
       ["quantity", "number", t.quantity],
       ["rate", "number", t.rate],
