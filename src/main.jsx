@@ -135,7 +135,10 @@ function App() {
     const partyIds = [
       ...new Set(
         data
-          .filter((r) => r.kind === "sale" && r.data.partyId)
+          .filter(
+            (r) =>
+              ["sale", "delivery"].includes(r.kind) && r.data.partyId
+          )
           .map((r) => String(r.data.partyId))
       ),
     ];
@@ -204,6 +207,13 @@ function App() {
         raw.deliveryCharge = Number(raw.deliveryCharge || 0);
         raw.partyId = String(raw.partyId);
         raw.partyName = data.find((x) => x._id === raw.partyId)?.data.name || "";
+      }
+
+      if (kind === "delivery") {
+        raw.partyId = String(raw.partyId);
+        raw.partyName = data.find((x) => x._id === raw.partyId)?.data.name || "";
+        raw.quantity = Number(raw.quantity || 0);
+        raw.charge = Number(raw.charge || 0);
       }
 
       if (["payment", "expense", "holder-tx", "wage-payment"].includes(kind)) {
@@ -515,7 +525,12 @@ function App() {
                       const l = await api("/ledger/" + p._id);
                       alert(
                         `${p.data.name}\nDue: ${rupee(l.due)}\nAdvance: ${rupee(l.advance)}\nSales: ${rupee(l.totalSales)}\nPayments: ${rupee(l.totalPayments)}\n\n` +
-                        l.charges.map((c) => `${c.date} ${c.label}: ${rupee(c.amount - c.paid)} due`).join("\n")
+                        l.charges.map((c) => {
+                          const remaining = Math.max(0, Number(c.amount || 0) - Number(c.paid || 0));
+                          const paid = Number(c.paid || 0);
+                          const status = remaining <= 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid";
+                          return `${c.date} ${c.label}: ${status} | Paid ${rupee(paid)} | Due ${rupee(remaining)}`;
+                        }).join("\n")
                       );
                     }}>
                       View ledger
@@ -588,19 +603,37 @@ function App() {
 
             {tab === "tractors" && table(
               ["Date", "Party", "Tractor", "Driver", "Delivery Location", "Quantity", "Transport Charge", "Status", ""],
-              rows.map((r) => (
-                <tr key={r._id} className={r.voided ? "void" : ""}>
-                  <td>{r.date || "—"}</td>
-                  <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
-                  <td>{r.data.tractorName || (r.kind === "tractor" ? r.data.name : "—") || "—"}</td>
-                  <td>{r.data.driverName || (r.kind === "driver" ? r.data.name : "—") || "—"}</td>
-                  <td>{r.data.location || "—"}</td>
-                  <td>{r.data.quantity ?? "—"}</td>
-                  <td>{rupee(r.data.charge)}</td>
-                  <td>{r.voided ? "VOID" : r.data.status || "—"}</td>
-                  <td>{voidButton(r)}</td>
-                </tr>
-              ))
+              rows.map((r) => {
+                const ledger = ledgerByParty[String(r.data.partyId)];
+                const deliveryCharge = r.kind === "delivery"
+                  ? ledger?.charges.find((c) => String(c.source) === String(r._id))
+                  : null;
+
+                const charge = Number(r.data.charge || 0);
+                const paid = Number(deliveryCharge?.paid || 0);
+                const remaining = Math.max(0, charge - paid);
+                const status = r.kind !== "delivery"
+                  ? "—"
+                  : remaining <= 0
+                  ? "Paid"
+                  : paid > 0
+                  ? "Partially Paid"
+                  : "Unpaid";
+
+                return (
+                  <tr key={r._id} className={r.voided ? "void" : ""}>
+                    <td>{r.date || "—"}</td>
+                    <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
+                    <td>{r.data.tractorName || (r.kind === "tractor" ? r.data.name : "—") || "—"}</td>
+                    <td>{r.data.driverName || (r.kind === "driver" ? r.data.name : "—") || "—"}</td>
+                    <td>{r.data.location || "—"}</td>
+                    <td>{r.data.quantity ?? "—"}</td>
+                    <td>{r.kind === "delivery" ? rupee(charge) : "—"}</td>
+                    <td>{r.voided ? "VOID" : status}</td>
+                    <td>{voidButton(r)}</td>
+                  </tr>
+                );
+              })
             )}
 
             {![ "sales", "wages", "tractors" ].includes(tab) && table(
