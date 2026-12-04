@@ -210,6 +210,7 @@ function App() {
         raw.quantity = Number(raw.quantity);
         raw.rate = Number(raw.rate);
         raw.deliveryCharge = Number(raw.deliveryCharge || 0);
+        raw.paidAmount = Number(raw.paidAmount || 0);
         raw.partyId = String(raw.partyId);
         raw.partyName =
           data.find((x) => x._id === raw.partyId)?.data.name || "";
@@ -406,6 +407,7 @@ function App() {
       ["quantity", "number", t.quantity],
       ["rate", "number", t.rate],
       ["deliveryCharge", "number", t.delivery],
+      ["paidAmount", "number", "जमा राशि / Paid amount"],
       ["tractorName", "text", t.tractor],
       ["note", "text", "Note"],
     ],
@@ -935,7 +937,7 @@ function App() {
                     <td>{voidButton(r)}</td>
                   </tr>
                 ))
-              )} 
+              )}
           </>
         )}
 
