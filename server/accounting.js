@@ -56,24 +56,39 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
     });
   }
 
+  // Sale payments are applied directly to that sale:
+  // first to the brick amount, then to its delivery charge.
   for (const sale of sales) {
+    const brickAmount = money(sale.data.brickAmount || 0);
+    const deliveryCharge = money(sale.data.deliveryCharge || 0);
+    const total = money(sale.data.total ?? brickAmount + deliveryCharge);
+
+    const paidAmount = Math.min(
+      total,
+      Math.max(0, money(sale.data.paidAmount || 0))
+    );
+
+    const brickPaid = Math.min(brickAmount, paidAmount);
+
     charges.push({
       label: `${sale.data.brickType} ${sale.data.quantity} × ₹${sale.data.rate}/1000`,
       date: sale.date,
-      amount: money(sale.data.brickAmount),
-      paid: 0,
+      amount: brickAmount,
+      paid: brickPaid,
       source: sale._id,
       createdAt: sale.createdAt || 0,
     });
 
-    if (Number(sale.data.deliveryCharge || 0) > 0) {
+    const deliveryPaid = money(Math.max(0, paidAmount - brickPaid));
+
+    if (deliveryCharge > 0) {
       charges.push({
         label: `Tractor delivery${
           sale.data.tractorName ? " – " + sale.data.tractorName : ""
         }`,
         date: sale.date,
-        amount: money(sale.data.deliveryCharge),
-        paid: 0,
+        amount: deliveryCharge,
+        paid: Math.min(deliveryCharge, deliveryPaid),
         source: sale._id,
         createdAt: sale.createdAt || 0,
       });
@@ -159,6 +174,18 @@ export function cashbook(rows, openingCash, date) {
         out: 0,
         mode: d.mode,
         person: d.paidBy || d.partyName,
+      });
+    }
+
+    // Amount received directly when recording a sale.
+    if (r.kind === "sale" && Number(d.paidAmount || 0) > 0) {
+      flows.push({
+        date: r.date,
+        label: `Sale receipt – ${d.partyName || ""}`,
+        in: d.paidAmount,
+        out: 0,
+        mode: d.paidMode || "cash",
+        person: d.partyName || "",
       });
     }
 
