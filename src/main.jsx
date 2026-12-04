@@ -100,6 +100,7 @@ function App() {
   const [lang, setLang] = useState("hi");
   const [tab, setTab] = useState("home");
   const [data, setData] = useState([]);
+  const [ledgerByParty, setLedgerByParty] = useState({});
   const [dash, setDash] = useState(null);
   const [error, setError] = useState("");
   const [modal, setModal] = useState(null);
@@ -129,6 +130,37 @@ function App() {
       .catch(() => {});
     if (localStorage.getItem("bh_token")) load();
   }, []);
+
+  useEffect(() => {
+    const partyIds = [
+      ...new Set(
+        data
+          .filter((r) => r.kind === "sale" && r.data.partyId)
+          .map((r) => String(r.data.partyId))
+      ),
+    ];
+
+    if (!partyIds.length) {
+      setLedgerByParty({});
+      return;
+    }
+
+    let cancelled = false;
+
+    Promise.all(
+      partyIds.map(async (id) => [id, await api(`/ledger/${id}`)])
+    )
+      .then((entries) => {
+        if (!cancelled) setLedgerByParty(Object.fromEntries(entries));
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e.message);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [data]);
 
   const refresh = async () => {
     const [rows, d] = await Promise.all([api("/records"), api("/dashboard")]);
@@ -505,17 +537,33 @@ function App() {
             </div>
 
             {tab === "sales" && table(
-              ["Date", "Type", "Customer Name", "Amount", "Status", ""],
-              rows.map((r) => (
-                <tr key={r._id} className={r.voided ? "void" : ""}>
-                  <td>{r.date}</td>
-                  <td>{r.kind}</td>
-                  <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
-                  <td>{rupee(r.data.amount || r.data.total || r.data.brickAmount)}</td>
-                  <td>{r.voided ? "VOID" : r.data.status || "—"}</td>
-                  <td>{voidButton(r)}</td>
-                </tr>
-              ))
+              ["Date", "Type", "Customer Name", "Total", "Paid", "Remaining", "Status", ""],
+              rows.map((r) => {
+                const ledger = ledgerByParty[String(r.data.partyId)];
+                const saleCharges = ledger?.charges.filter(
+                  (c) => String(c.source) === String(r._id)
+                ) || [];
+
+                const total = Number(r.data.total || 0);
+                const paid = saleCharges.reduce((sum, c) => sum + Number(c.paid || 0), 0);
+                const remaining = Math.max(0, total - paid);
+
+                const status =
+                  remaining <= 0 ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid";
+
+                return (
+                  <tr key={r._id} className={r.voided ? "void" : ""}>
+                    <td>{r.date}</td>
+                    <td>{r.kind}</td>
+                    <td>{r.data.partyName || partyName(r.data.partyId) || "—"}</td>
+                    <td>{rupee(total)}</td>
+                    <td>{rupee(paid)}</td>
+                    <td>{rupee(remaining)}</td>
+                    <td>{status}</td>
+                    <td>{voidButton(r)}</td>
+                  </tr>
+                );
+              })
             )}
 
             {tab === "wages" && table(
@@ -555,7 +603,7 @@ function App() {
               ))
             )}
 
-            {!["sales", "wages", "tractors"].includes(tab) && table(
+            {![ "sales", "wages", "tractors" ].includes(tab) && table(
               ["Date", "Type", "Details", "Amount", "Status", ""],
               rows.map((r) => (
                 <tr key={r._id} className={r.voided ? "void" : ""}>
@@ -622,7 +670,7 @@ function App() {
                   <input
                     name={key}
                     type={type}
-                    required={!["note", "tractorName", "paidTo", "paidBy", "category", "driverName", "location"].includes(key)}
+                    required={![ "note", "tractorName", "paidTo", "paidBy", "category", "driverName", "location" ].includes(key)}
                     defaultValue={type === "date" ? today() : key === "deliveryCharge" ? "0" : ""}
                     step={type === "number" ? "0.01" : undefined}
                   />
