@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  partyLedger,
+  cashbook,
+  computeStock,
+  computeWages,
+  computeHolders,
+  computeWorkspaceSummary,
+  computeReports,
+} from "./engine.js";
+
+test("Cross-module sync: editing sale, purchase, raseed, jalai, holder-tx updates everywhere", () => {
+  const baseRows = [
+    { _id: "g1", kind: "godown", date: "2026-04-01", data: { name: "Main Yard" } },
+    { _id: "g2", kind: "godown", date: "2026-04-01", data: { name: "Kiln" } },
+    { _id: "i1", kind: "item", date: "2026-04-01", data: { name: "Awaal Bricks", unit: "per 1000", openingStock: 5000, defaultRate: 7000, defaultGodownId: "g1" } },
+    { _id: "i2", kind: "item", date: "2026-04-01", data: { name: "Coal", unit: "Ton", openingStock: 10, defaultRate: 14000, defaultGodownId: "g2" } },
+    { _id: "p1", kind: "party", date: "2026-04-01", data: { name: "Ramesh Tiles", partyType: "customer", openingBalance: 1000, openingType: "dr" } },
+    { _id: "p2", kind: "party", date: "2026-04-01", data: { name: "Coal Co", partyType: "supplier", openingBalance: 0, openingType: "dr" } },
+    { _id: "p3", kind: "party", date: "2026-04-01", data: { name: "Ramu Jamadar", partyType: "labour", openingBalance: 0, openingType: "dr" } },
+    // Sale: 2000 Awaal @ 7000 = 14000 + 500 freight = 14500, paid 4500 cash
+    { _id: "s1", kind: "sale", date: "2026-04-02", serialNo: "INV-0001", data: { partyId: "p1", itemId: "i1", godownId: "g1", quantity: 2000, rate: 7000, brickAmount: 14000, deliveryCharge: 500, total: 14500, paidAmount: 4500, paidMode: "cash" } },
+    // Purchase: 5 Ton Coal @ 14000 = 70000, paid 20000 online
+    { _id: "pu1", kind: "purchase", date: "2026-04-02", serialNo: "PUR-0001", data: { partyId: "p2", itemId: "i2", godownId: "g2", quantity: 5, rate: 14000, amount: 70000, freightCharge: 0, total: 70000, paidAmount: 20000, paidMode: "online" } },
+    // Jalai: consumes 2 Ton Coal, produces 1000 Awaal into Main Yard
+    { _id: "j1", kind: "jalai", date: "2026-04-03", serialNo: "JAL-0001", data: { batchName: "Gher 1", fuelItemId: "i2", fuelGodownId: "g2", fuelQty: 2, awaalQty: 1000, outputGodownId: "g1", cashExpense: 1000, expenseMode: "cash" } },
+    // Raseed: Ramu Jamadar moulded 3000 bricks @ 800/1000 = 2400
+    { _id: "rs1", kind: "raseed", date: "2026-04-03", serialNo: "RSD-0001", data: { partyId: "p3", workType: "pather", itemId: "i1", targetGodownId: "g1", quantity: 3000, rate: 800, totalAmount: 2400 } },
+    // Holder: Give 5000 cash to Munshi, Munshi spends 1200 on Diesel
+    { _id: "h1", kind: "holder-tx", date: "2026-04-03", data: { personName: "Munshi", type: "give", amount: 5000, mode: "cash" } },
+    { _id: "h2", kind: "holder-tx", date: "2026-04-03", data: { personName: "Munshi", type: "spent", amount: 1200, mode: "cash", category: "Diesel" } },
+  ];
+
+  const l1 = partyLedger("p1", baseRows);
+  assert.equal(l1.due, 11000); // 1000 opening + 14500 sale - 4500 paid
+
+  const l2 = partyLedger("p2", baseRows);
+  assert.equal(l2.payable, 50000); // 70000 purchase - 20000 paid
+
+  const l3 = partyLedger("p3", baseRows);
+  assert.equal(l3.payable, 2400); // Raseed earned
+
+  const stock = computeStock(baseRows);
+  const awaal = stock.items.find((i) => i.itemId === "i1");
+  const coal = stock.items.find((i) => i.itemId === "i2");
+  // Awaal: 5000 open - 2000 sale + 1000 jalai + 3000 raseed = 7000
+  assert.equal(awaal.totalQty, 7000);
+  // Coal: 10 open + 5 purchase - 2 jalai = 13
+  assert.equal(coal.totalQty, 13);
+
+  const holders = computeHolders(baseRows);
+  assert.equal(holders.totalWithHolders, 3800); // 5000 - 1200
+
+  const cb = cashbook(baseRows, 10000, "2026-04-03", 50000);
+  // Cash on Apr 2: 10000 + 4500 = 14500 opening on Apr 3
+  assert.equal(cb.opening, 14500);
+  // Cash out on Apr 3: 1000 jalai + 5000 holder give = 6000 (spent 1200 does NOT double-deduct cash)
+  assert.equal(cb.paid, 6000);
+  assert.equal(cb.closing, 8500);
+  // Online on Apr 3: 50000 - 20000 purchase = 30000
+  assert.equal(cb.closingOnline, 30000);
+
+  const rep = computeReports(baseRows, { openingCash: 10000, openingOnline: 50000 }, "2026-04-01", "2026-04-03");
+  assert.equal(rep.pnl.totalExpenses, 1200); // Holder spent synced into P&L expenses!
+  assert.equal(rep.pnl.totalWages, 2400); // Raseed synced into P&L wages!
+
+  // Now simulate EDITING sale s1 quantity from 2000 to 3000 (total 21500) and holder spent h2 from 1200 to 2000
+  const editedRows = baseRows.map((r) => {
+    if (r._id === "s1") {
+      return {
+        ...r,
+        data: { ...r.data, quantity: 3000, brickAmount: 21000, total: 21500 },
+      };
+    }
+    if (r._id === "h2") {
+      return { ...r, data: { ...r.data, amount: 2000 } };
+    }
+    return r;
+  });
+
+  const wsEdited = computeWorkspaceSummary(editedRows, { openingCash: 10000, openingOnline: 50000 }, "2026-04-03");
+  assert.equal(wsEdited.totalReceivables, 18000); // Updated automatically!
+  assert.equal(wsEdited.stock.items.find((i) => i.itemId === "i1").totalQty, 6000); // Stock dropped by extra 1000!
+  assert.equal(wsEdited.holders.totalWithHolders, 3000); // Holder balance dropped by 800!
+  assert.equal(wsEdited.last7Days.length, 7);
+  assert.equal(wsEdited.last7Days[6].date, "2026-04-03");
+  assert.equal(wsEdited.last7Days[5].date, "2026-04-02");
+  assert.equal(wsEdited.last7Days[5].sales, 21500);
+  assert.equal(wsEdited.last7Days[5].purchases, 70000);
+  const repEdited = computeReports(editedRows, { openingCash: 10000, openingOnline: 50000 }, "2026-04-01", "2026-04-03");
+  assert.equal(repEdited.pnl.totalExpenses, 2000); // P&L updated automatically!
+});

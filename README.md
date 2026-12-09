@@ -1,70 +1,43 @@
-# Bhatta Hisab Cloud
+# BrickField Hisab — Brickfield & Kiln ERP
 
-A mobile-friendly, bilingual (Hindi/English) web app/PWA starter for one brickfield and one kiln. It is designed to run on a PC browser and Android browser; Android users can install the website from Chrome's **Add to Home screen** menu. All signed-in devices use the same MongoDB-backed API.
+A complete, synchronized brickfield (`Eent Bhatta`) accounting, inventory, and kiln operations web app — with **every module unlocked for personal use** and **real-time cross-module synchronization** (editing or voiding any record anywhere immediately updates Party Ledgers, Stock, Cash/Bank Day Book, Wages, Holders, Dashboard, and Financial Reports).
 
-## Included in this build
+## Features Included
 
-- Owner setup and individual accountant PIN login (PIN hashes use bcrypt; API sessions use signed JWTs).
-- Customer and dealer records with opening dues.
-- Awaal, Doem, Teem sales, variable per-1,000 rates and separately recorded tractor charges.
-- FIFO allocation of normal payments against oldest outstanding charges.
-- Separate advances and explicit manual advance-adjustment entries.
-- Expenses with paid/unpaid status and cash/online mode.
-- Money-with-people records and transaction categories.
-- Wage entries for fixed weekly, per-1,000 and work-based labour; wage payments.
-- Tractor, driver and delivery records.
-- Daily sales dashboard, cashbook endpoint, date-range summary reports.
-- Owner-only voiding, audit events, and downloadable JSON backup.
-- Hindi/English UI labels and installable PWA manifest.
+- **Home & Analytics Dashboard**: Live Today's Sales & Purchases, Cash & Bank/Online position, Receivables (`Dr`) & Payables (`Cr`), 7-day sales/purchase trend chart, brick-type breakdown, low-stock & reminder alerts, and clickable Recent Entries.
+- **Day Book (`Roznamcha`) & WhatsApp Summary**: Dual Cash + Online/Bank opening/closing balances, Cash ↔ Bank contra transfers, photo/video proof previews, and 1-click Copy / Send WhatsApp Daily Summary.
+- **Party Khata & Ledger (`Customers, Dealers, Suppliers, Labour, Contractors`)**: Unlimited parties with `Dr`/`Cr` opening balances, live chronological statement, FIFO invoice settlement (`Paid`/`Partial`/`Unpaid`), inline Edit from inside the ledger, CSV export, Print/PDF, and WhatsApp reminders.
+- **Serial-Numbered Sales & Purchases**: Auto-serial `INV-` & `PUR-` bills, inline party creation, multi-godown stock deduction/addition, tractor rent, payment proof attachments, and printable bill preview.
+- **Payments & Vouchers**: Receipts, Supplier/Labour Payouts, Advances, Advance Adjustments (validated against available advance), and timestamped photo/video proof attachments.
+- **Raseed, Pather, Kachi Bhari & Brick Machine Register**: Track moulding (`pather`), stacking/loading (`bharai`), brick machine standing, and unloading (`nikashi`) — automatically updates both **Labour Khata** and **Godown Stock**.
+- **Jalai Register**: Track firing rounds (`Gher`/`Paya`), kiln types (`Zigzag`/`Hoffmann`/`Fixed Chimney`), coal/fuel consumption, kacha bricks fired, and `Awaal`/`Doem`/`Teem` output yield directly into Stock.
+- **Items & Multi-Godown Stock Journal**: Live matrix across multiple yards/godowns, transfers, manual adjustments, low-stock alerts, and stock valuation.
+- **Geda, Tractor & Driver Register**: Manage tractors, drivers, customer delivery charges, and hired contractor trips.
+- **Attendance, Wages & Money-With-People (`Holders`)**: Daily 1-click attendance sheet, unified worker wage ledger (`Attendance + Raseed + Wages - Payments`), and Holder cash tracking (`give`, `return`, `spent` — `spent` atomically syncs with Expenses & P&L).
+- **Expenses, Leads & Reminders**: Direct + holder-linked expenses, lead enquiry pipeline with 1-tap Call / WhatsApp / Convert-to-Sale, and due-date reminders.
+- **Financial Reports & Audit Log**: Profit & Loss (`P&L`), Balance Sheet, Party Outstanding, immutable Audit Log, Excel (`.xls`), CSV, and Print/PDF exports.
+- **Multi-Company, Bilingual (`Hindi / English`), Team Permissions & Backup**: Switch brickfields/financial years, add Munshi/Manager/Staff PIN accounts with read-only or module permissions, and download/restore full JSON backups.
 
-## Important scope choices from your requirements
+## Quick Start (Zero-Config Local Mode or MongoDB)
 
-- One brickfield and one kiln.
-- Three brick types; rates can vary per sale.
-- Dealer sales are recorded only in the dealer's account.
-- Separate transport charge.
-- Multiple tractors; drivers are paid monthly.
-- Labour is paid weekly; fixed and production-based methods are supported.
-- Do **not** enable stock balance or daily production tracking in this version, as you explicitly said you do not want those.
-- No offline synchronization; internet is available.
-- Target accounting start: 1 April 2027. Enter notebook opening dues and opening cash during setup.
+Requirements: Node.js 20+ (MongoDB is **optional** — if `MONGODB_URI` is not set, data is automatically persisted locally in `data/brickfield-hisab.json`).
 
-## Run locally
-
-Requirements: Node.js 20+ and MongoDB (local or hosted).
-
-1. Copy `.env.example` to `.env`.
-2. Set `MONGODB_URI` to your MongoDB connection string.
-3. Set `JWT_SECRET` to a unique random secret of at least 32 characters.
-4. Install dependencies: `npm install`
-5. Start development: `npm run dev`
-6. Open `http://localhost:5173`.
-
-For production, set `CLIENT_ORIGIN` to your deployed website origin, build with `npm run build`, and serve the built `dist` directory from a static host or configure your reverse proxy. Run `npm start` for the API.
-
-## Deployment needed before real use
-
-This archive is source code, not a live hosted service. To make it available on your PC and phones, deploy the API and website and attach a managed MongoDB database. You must own the hosting and database accounts. HTTPS is required for secure browser/PWA use.
-
-Recommended production controls:
-- Managed MongoDB with daily automated backups and restore drills.
-- HTTPS, strong JWT secret, firewall, database network allowlist.
-- Rate limiting and monitoring at the reverse proxy.
-- Owner recovery process and separate accountant accounts.
-- Export a backup before any bulk import or correction.
-- Reconcile the app against the notebook for at least several sample transactions before using real accounts.
-
-## Accounting cautions / items to finish before production
-
-This is a runnable foundation, not yet certified accounting software. In particular:
-- The current FIFO ledger engine allocates payments in chronological order at query time. A production release should store explicit allocation rows so historical payment allocation remains reproducible if entries are backdated.
-- Advance-adjustment entries need a UI flow that enforces the party's available advance and records the target sale(s); add this before relying on it.
-- Delivery records are currently operational records; transport charges should be posted through the linked sale to avoid duplicate income.
-- Wage accrual and wage-payment matching needs a dedicated worker ledger before calculating payable balances.
-- Money-with-people `spent` entries need to create exactly one expense record and settle against the person's advance; this needs a single atomic workflow before live use.
-- Add request rate limiting, PIN attempt throttling, password/PIN reset and session revocation, automated backup scheduling, restore validation, and integration tests before production.
-- Do not expose the API directly to the public internet without HTTPS, rate limiting, and deployment hardening.
-
-## Data model
-
-Each business record is stored as an append-only `Record` with `kind`, `date`, `data`, `createdBy`, and void metadata. Voiding does not delete the original record. The `Audit` collection records who performed important actions. All devices query the same API/database.
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Optional: Copy `.env.example` to `.env` if you want to connect MongoDB (`MONGODB_URI`) or customize `JWT_SECRET` / `PORT`.
+3. Run development server (API + Vite):
+   ```bash
+   npm run dev
+   ```
+   Open `http://localhost:5173`.
+4. Production build & run:
+   ```bash
+   npm run build
+   npm start
+   ```
+5. Run automated cross-module sync tests:
+   ```bash
+   npm test
+   ```
