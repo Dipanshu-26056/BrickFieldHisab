@@ -87,6 +87,7 @@ export default function App() {
   const [selectedDate, setSelectedDate] = useState(today());
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
+  const [dbWarning, setDbWarning] = useState(false);
 
   const [modal, setModal] = useState(null);
   const [kpiModal, setKpiModal] = useState(null);
@@ -139,7 +140,10 @@ export default function App() {
 
   useEffect(() => {
     api("/setup-status")
-      .then((s) => setSetupNeeded(!s.setup))
+      .then((s) => {
+        setSetupNeeded(!s.setup);
+        setDbWarning(Boolean(s.ephemeralWarning));
+      })
       .catch(() => {});
     if (localStorage.getItem("bh_token")) boot();
   }, [boot]);
@@ -491,6 +495,13 @@ export default function App() {
         </header>
 
         <main className="content">
+          {dbWarning && (
+            <div className="error-banner" style={{ background: "#fffbeb", color: "#92400e", borderColor: "#fde68a" }}>
+              <span>
+                Storage Warning: Running on temporary server disk (`dbMode: local`). Set `MONGODB_URI` in Render Environment variables so your data is permanently saved across restarts.
+              </span>
+            </div>
+          )}
           {error && (
             <div className="error-banner" onClick={() => setError("")}>
               <span>{error}</span>

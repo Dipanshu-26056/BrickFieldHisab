@@ -58,11 +58,15 @@ export async function initDatabase() {
 
   if (uri && !forceLocal) {
     try {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 4000 });
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000 });
       mode = "mongodb";
       return mode;
     } catch (err) {
-      if (process.env.REQUIRE_MONGODB === "true") {
+      const strictMongo =
+        process.env.REQUIRE_MONGODB === "true" ||
+        process.env.NODE_ENV === "production" ||
+        process.env.RENDER === "true";
+      if (strictMongo) {
         throw err;
       }
       console.warn(

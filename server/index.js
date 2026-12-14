@@ -182,8 +182,12 @@ async function generateSerial(company, kind) {
   const [field, fallback] = mapping;
   const prefix = (company?.[field] || fallback).toUpperCase();
   const existing = await db.listRecords({ companyId: String(company._id), kind });
-  const nextNum = existing.length + 1;
-  return `${prefix}-${String(nextNum).padStart(4, "0")}`;
+  let maxNum = existing.length;
+  for (const r of existing) {
+    const m = String(r.serialNo || "").match(/(\d+)$/);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  return `${prefix}-${String(maxNum + 1).padStart(4, "0")}`;
 }
 
 function normalizeAndValidateRecord(kind, rawData) {
@@ -554,13 +558,25 @@ async function resolveCompany(req) {
   return company;
 }
 
+const isEphemeralProd = () =>
+  getDbMode() === "local" && Boolean(process.env.RENDER || process.env.NODE_ENV === "production");
+
 // Public endpoints
 app.get("/api/health", (_, res) =>
-  res.json({ ok: true, service: "BrickField Hisab API", dbMode: getDbMode() })
+  res.json({
+    ok: true,
+    service: "BrickField Hisab API",
+    dbMode: getDbMode(),
+    ephemeralWarning: isEphemeralProd(),
+  })
 );
 
 app.get("/api/setup-status", async (_, res) =>
-  res.json({ setup: (await db.countUsers()) > 0, dbMode: getDbMode() })
+  res.json({
+    setup: (await db.countUsers()) > 0,
+    dbMode: getDbMode(),
+    ephemeralWarning: isEphemeralProd(),
+  })
 );
 
 app.post("/api/setup", async (req, res) => {

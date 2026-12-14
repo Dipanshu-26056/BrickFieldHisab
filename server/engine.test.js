@@ -90,4 +90,15 @@ test("Cross-module sync: editing sale, purchase, raseed, jalai, holder-tx update
   assert.equal(wsEdited.last7Days[5].purchases, 70000);
   const repEdited = computeReports(editedRows, { openingCash: 10000, openingOnline: 50000 }, "2026-04-01", "2026-04-03");
   assert.equal(repEdited.pnl.totalExpenses, 2000); // P&L updated automatically!
+
+  // Cross-year continuity through December 2027: 2026 balances carry cleanly into 2027
+  const crossYearRows = [
+    ...editedRows,
+    { _id: "s2", kind: "sale", date: "2027-12-15", serialNo: "INV-0002", data: { partyId: "p1", itemId: "i1", godownId: "g1", quantity: 1000, rate: 7500, brickAmount: 7500, deliveryCharge: 0, total: 7500, paidAmount: 2500, paidMode: "online" } },
+  ];
+  const l2027 = partyLedger("p1", crossYearRows, "2027-12-31");
+  assert.equal(l2027.due, 23000); // 18000 from 2026 + 5000 due from Dec 2027 sale
+  const cb2027 = cashbook(crossYearRows, 10000, "2027-12-15", 50000);
+  assert.equal(cb2027.closing, 8500);
+  assert.equal(cb2027.closingOnline, 32500);
 });

@@ -57,8 +57,8 @@ export function exportExcelHtml(filename, title, headers, rows) {
 export async function fileToMediaDataUrl(file) {
   if (!file) return "";
   if (file.type.startsWith("video/")) {
-    if (file.size > 10 * 1024 * 1024) {
-      throw new Error("Video proof must be under 10 MB");
+    if (file.size > 4 * 1024 * 1024) {
+      throw new Error("Video proof must be under 4 MB to preserve cloud storage");
     }
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -73,14 +73,14 @@ export async function fileToMediaDataUrl(file) {
     reader.onload = (ev) => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 1100;
+        const maxW = 900;
         const scale = img.width > maxW ? maxW / img.width : 1;
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
       };
       img.onerror = () => resolve(String(ev.target?.result || ""));
       img.src = String(ev.target?.result || "");
