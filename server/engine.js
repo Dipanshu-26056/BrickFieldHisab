@@ -703,6 +703,19 @@ export function extractCashFlows(rows) {
       });
     }
 
+    if (r.kind === "tractor-payment") {
+      flows.push({
+        ...base,
+        date: r.date,
+        label: `Tractor Bhada Paid – ${d.tractorName || ""}`,
+        category: "Tractor Bhada",
+        in: 0,
+        out: money(d.amount),
+        mode: d.mode || "cash",
+        person: d.paidTo || d.tractorName || "",
+      });
+    }
+
     if (r.kind === "cash-transfer") {
       const amt = money(d.amount || 0);
       if (d.direction === "cash-to-online") {
@@ -1186,6 +1199,196 @@ export function computeHolders(rows) {
 }
 
 /**
+ * Unified Tractor Bhada Khaata Engine:
+ * - Credit (Cr): Bhada accrued from customer Sales (deliveryCharge) & Geda trips for each tractor
+ * - Debit (Dr): Bhada payments made to the tractor via `tractor-payment` (which also flow into Cashbook & Bhatta Kharcha)
+ * - Positive balance = Cr (bhada payable to tractor), Negative balance = Dr (advance paid to tractor)
+ */
+export function computeTractorKhaatas(rows, asOf = "9999-12-31") {
+  const lookups = buildLookups(rows);
+  const live = enrichRecords(active(rows), lookups)
+    .filter((r) => r.date <= asOf)
+    .sort(sortAsc);
+
+  const tractors = live.filter((r) => r.kind === "tractor");
+  const khaataMap = new Map();
+
+  const keyFor = (tractorId, tractorName) => {
+    if (tractorId && lookups.tractors.has(String(tractorId))) {
+      return `id:${String(tractorId)}`;
+    }
+    const clean = String(tractorName || "").trim().toLowerCase();
+    if (!clean) return "";
+    const matched = tractors.find(
+      (t) => String(t.data.name || "").trim().toLowerCase() === clean
+    );
+    return matched ? `id:${String(matched._id)}` : `name:${clean}`;
+  };
+
+  const ensure = (tractorId, tractorName) => {
+    const key = keyFor(tractorId, tractorName);
+    if (!key) return null;
+    if (!khaataMap.has(key)) {
+      const tDoc = tractorId
+        ? lookups.tractors.get(String(tractorId))
+        : tractors.find(
+            (t) =>
+              String(t.data.name || "").trim().toLowerCase() ===
+              String(tractorName || "").trim().toLowerCase()
+          );
+      khaataMap.set(key, {
+        key,
+        tractorId: tDoc ? String(tDoc._id) : "",
+        tractorName: tDoc?.data?.name || String(tractorName || "").trim(),
+        driverName: tDoc?.data?.driverName || "",
+        phone: tDoc?.data?.phone || "",
+        totalTrips: 0,
+        totalCredited: 0,
+        totalDebited: 0,
+        entries: [],
+      });
+    }
+    return khaataMap.get(key);
+  };
+
+  for (const t of tractors) {
+    const k = ensure(t._id, t.data.name);
+    if (!k) continue;
+    const openAmt = money(t.data.openingBalance || 0);
+    if (openAmt > 0) {
+      const isDr = t.data.openingType === "dr";
+      if (isDr) {
+        k.totalDebited = money(k.totalDebited + openAmt);
+      } else {
+        k.totalCredited = money(k.totalCredited + openAmt);
+      }
+      k.entries.push({
+        recordId: String(t._id),
+        recordKind: "tractor",
+        serialNo: "OPEN",
+        date: t.date,
+        particulars: isDr ? "Opening Advance (Dr)" : "Opening Bhada Payable (Cr)",
+        cr: isDr ? 0 : openAmt,
+        dr: isDr ? openAmt : 0,
+        mode: "",
+      });
+    }
+  }
+
+  for (const r of live) {
+    const d = r.data;
+    if (r.kind === "sale" && Number(d.deliveryCharge || 0) > 0 && (d.tractorId || d.tractorName)) {
+      const k = ensure(d.tractorId, d.tractorName);
+      if (!k) continue;
+      const bhada = money(d.deliveryCharge);
+      k.totalTrips += 1;
+      k.totalCredited = money(k.totalCredited + bhada);
+      k.entries.push({
+        recordId: String(r._id),
+        recordKind: "sale",
+        serialNo: r.serialNo || "",
+        date: r.date,
+        particulars: `Sale Trip: ${d.partyName || "Customer"} (${d.itemName || d.brickType || "Bricks"} ${Number(d.quantity || 0).toLocaleString("en-IN")})${d.note ? " · " + d.note : ""}`,
+        cr: bhada,
+        dr: 0,
+        mode: "",
+        proof: d.proof || "",
+      });
+    }
+
+    if (["geda", "delivery"].includes(r.kind) && !d.linkedSaleId && (d.tractorId || d.tractorName)) {
+      const k = ensure(d.tractorId, d.tractorName);
+      if (!k) continue;
+      const bhada = money(d.charge || 0);
+      if (bhada > 0) {
+        k.totalTrips += 1;
+        k.totalCredited = money(k.totalCredited + bhada);
+        k.entries.push({
+          recordId: String(r._id),
+          recordKind: r.kind,
+          serialNo: r.serialNo || "",
+          date: r.date,
+          particulars: `Geda Trip: ${d.partyName || "Trip"}${d.location ? " · " + d.location : ""}`,
+          cr: bhada,
+          dr: 0,
+          mode: "",
+          proof: d.proof || "",
+        });
+      }
+      if (d.direction === "payable" && Number(d.paidAmount || 0) > 0) {
+        const paid = money(d.paidAmount);
+        k.totalDebited = money(k.totalDebited + paid);
+        k.entries.push({
+          recordId: String(r._id),
+          recordKind: r.kind,
+          serialNo: r.serialNo || "",
+          date: r.date,
+          particulars: `Paid on Trip (${d.paidMode || "cash"})`,
+          cr: 0,
+          dr: paid,
+          mode: d.paidMode || "cash",
+        });
+      }
+    }
+
+    if (r.kind === "tractor-payment" && (d.tractorId || d.tractorName)) {
+      const k = ensure(d.tractorId, d.tractorName);
+      if (!k) continue;
+      const amt = money(d.amount || 0);
+      k.totalDebited = money(k.totalDebited + amt);
+      k.entries.push({
+        recordId: String(r._id),
+        recordKind: "tractor-payment",
+        serialNo: r.serialNo || "",
+        date: r.date,
+        particulars: `Bhada Paid (${d.mode || "cash"})${d.paidTo ? " to " + d.paidTo : ""}${d.note ? " · " + d.note : ""}`,
+        cr: 0,
+        dr: amt,
+        mode: d.mode || "cash",
+        proof: d.proof || "",
+      });
+    }
+  }
+
+  const tractorsList = [...khaataMap.values()].map((k) => {
+    k.entries.sort((a, b) => a.date.localeCompare(b.date));
+    let running = 0;
+    const timeline = k.entries.map((row) => {
+      running = money(running + Number(row.cr || 0) - Number(row.dr || 0));
+      return {
+        ...row,
+        runningBalance: running,
+        runningType: running > 0 ? "cr" : running < 0 ? "dr" : "settled",
+      };
+    });
+    const balance = money(k.totalCredited - k.totalDebited);
+    return {
+      key: k.key,
+      tractorId: k.tractorId,
+      tractorName: k.tractorName,
+      driverName: k.driverName,
+      phone: k.phone,
+      totalTrips: k.totalTrips,
+      totalCredited: k.totalCredited,
+      totalDebited: k.totalDebited,
+      balance,
+      absBalance: money(Math.abs(balance)),
+      balanceType: balance > 0 ? "cr" : balance < 0 ? "dr" : "settled",
+      payable: money(Math.max(0, balance)),
+      advance: money(Math.max(0, -balance)),
+      timeline,
+    };
+  });
+
+  return {
+    tractors: tractorsList.sort((a, b) => b.payable - a.payable || a.tractorName.localeCompare(b.tractorName)),
+    totalCredited: money(tractorsList.reduce((s, t) => s + t.totalCredited, 0)),
+    totalDebited: money(tractorsList.reduce((s, t) => s + t.totalDebited, 0)),
+    totalTractorPayable: money(tractorsList.reduce((s, t) => s + t.payable, 0)),
+  };
+}
+
+/**
  * Full Workspace Snapshot — single source of truth used by Dashboard, Reports,
  * WhatsApp Summary, and UI sync.
  */
@@ -1205,6 +1408,7 @@ export function computeWorkspaceSummary(rows, company = {}, targetDate) {
   const stock = computeStock(rows, "9999-12-31");
   const wages = computeWages(rows);
   const holders = computeHolders(rows);
+  const tractorKhaatas = computeTractorKhaatas(rows, "9999-12-31");
 
   const todaysSales = live.filter((r) => r.kind === "sale" && r.date === date);
   const todaysPurchases = live.filter((r) => r.kind === "purchase" && r.date === date);
@@ -1284,6 +1488,8 @@ export function computeWorkspaceSummary(rows, company = {}, targetDate) {
     stock,
     wages,
     holders,
+    tractorKhaatas,
+    totalTractorPayable: tractorKhaatas.totalTractorPayable,
     pendingReminders,
     lowStockItems,
   };
@@ -1308,7 +1514,10 @@ export function computeReports(rows, company = {}, from = "0000-00-00", to = "99
   const paidExpenses = sum("expense", (r) => (r.data.status === "paid" ? r.data.amount : 0));
   const unpaidExpenses = sum("expense", (r) => (r.data.status === "unpaid" ? r.data.amount : 0));
   const holderSpentExpenses = sum("holder-tx", (r) => (r.data.type === "spent" ? r.data.amount : 0));
-  const totalExpenses = money(paidExpenses + unpaidExpenses + holderSpentExpenses);
+  const tractorBhadaPaid = sum("tractor-payment", (r) => r.data.amount || 0);
+  const totalExpenses = money(
+    paidExpenses + unpaidExpenses + holderSpentExpenses + tractorBhadaPaid
+  );
 
   const raseedWages = sum("raseed", (r) => r.data.totalAmount || r.data.amount || 0);
   const manualWages = sum("wage", (r) => r.data.rate || 0);
@@ -1348,12 +1557,14 @@ export function computeReports(rows, company = {}, from = "0000-00-00", to = "99
 
   const liabilities = {
     payables: ws.totalPayables,
+    unpaidTractorBhada: ws.totalTractorPayable,
     unpaidWages: ws.wages.totalUnpaidWages,
     unpaidExpenses: ws.unpaidExpenses,
     customerAdvances: ws.totalAdvances,
   };
   liabilities.total = money(
     liabilities.payables +
+      liabilities.unpaidTractorBhada +
       liabilities.unpaidWages +
       liabilities.unpaidExpenses +
       liabilities.customerAdvances
@@ -1372,6 +1583,7 @@ export function computeReports(rows, company = {}, from = "0000-00-00", to = "99
       manualAndAttendanceWages: money(manualWages + attendanceWages),
       totalExpenses,
       holderSpentExpenses,
+      tractorBhadaPaid,
       jalaiDirectCost,
       gedaPayableCost,
       totalCosts,

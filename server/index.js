@@ -17,6 +17,7 @@ import {
   computeStock,
   computeWages,
   computeHolders,
+  computeTractorKhaatas,
   computeWorkspaceSummary,
   computeReports,
 } from "./engine.js";
@@ -41,6 +42,7 @@ const ALLOWED_KINDS = [
   "holder",
   "holder-tx",
   "tractor",
+  "tractor-payment",
   "driver",
   "delivery",
   "geda",
@@ -64,6 +66,7 @@ const SERIAL_PREFIX_MAP = {
   jalai: ["jalaiPrefix", "JAL"],
   geda: ["gedaPrefix", "GED"],
   delivery: ["gedaPrefix", "GED"],
+  "tractor-payment": ["tractorPayPrefix", "TRP"],
 };
 
 const todayIso = () => new Date().toLocaleDateString("en-CA");
@@ -349,6 +352,25 @@ function normalizeAndValidateRecord(kind, rawData) {
     data.paidAmount = money(paidAmount);
     data.paidMode = paidAmount > 0 ? data.paidMode || "cash" : "";
     data.direction = data.direction === "payable" ? "payable" : "receivable";
+  }
+
+  if (kind === "tractor") {
+    if (!String(data.name || "").trim()) return { error: "Tractor name / reg no. required" };
+    data.name = String(data.name).trim();
+    data.openingBalance = money(data.openingBalance || 0);
+    data.openingType = data.openingType === "dr" ? "dr" : "cr";
+  }
+
+  if (kind === "tractor-payment") {
+    if (!data.tractorId && !String(data.tractorName || "").trim()) {
+      return { error: "Select or enter a tractor" };
+    }
+    if (!positive(data.amount)) {
+      return { error: "Tractor bhada payment amount must be greater than zero" };
+    }
+    data.tractorName = String(data.tractorName || "").trim();
+    data.amount = money(data.amount);
+    data.mode = data.mode === "online" ? "online" : "cash";
   }
 
   if (kind === "worker") {
@@ -988,6 +1010,12 @@ app.get("/api/holders/summary", async (req, res) => {
   const company = await resolveCompany(req);
   const rows = await db.listRecords({ companyId: String(company._id), sort: "asc" });
   res.json(computeHolders(rows));
+});
+
+app.get("/api/tractors/khaata", async (req, res) => {
+  const company = await resolveCompany(req);
+  const rows = await db.listRecords({ companyId: String(company._id), sort: "asc" });
+  res.json(computeTractorKhaatas(rows, req.query.asOf || "9999-12-31"));
 });
 
 app.get("/api/dashboard", async (req, res) => {

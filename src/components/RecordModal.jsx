@@ -330,7 +330,7 @@ export default function RecordModal({
         }
       }
 
-      if (["sale", "geda", "delivery"].includes(kind)) {
+      if (["sale", "geda", "delivery", "tractor-payment"].includes(kind)) {
         const tInfo = await ensureTractorInfo();
         payloadData.tractorId = tInfo.tractorId;
         payloadData.tractorName = tInfo.tractorName;
@@ -475,7 +475,7 @@ export default function RecordModal({
             </div>
           )}
 
-          {["sale", "purchase", "payment", "raseed", "jalai", "geda"].includes(kind) && (
+          {["sale", "purchase", "payment", "raseed", "jalai", "geda", "tractor-payment"].includes(kind) && (
             <div className="field">
               <label>Bill / Serial No. (Auto if blank)</label>
               <input
@@ -1013,9 +1013,50 @@ export default function RecordModal({
                 <input value={form.name || ""} onChange={(e) => set("name", e.target.value)} required />
               </div>
               <div className="field">
-                <label>Assigned Driver</label>
+                <label>Assigned Driver / Owner</label>
                 <input value={form.driverName || ""} onChange={(e) => set("driverName", e.target.value)} />
               </div>
+              <div className="field">
+                <label>Phone (Optional)</label>
+                <input value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Opening Bhada Balance (₹)</label>
+                <input type="number" step="0.01" value={form.openingBalance ?? 0} onChange={(e) => set("openingBalance", e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Opening Balance Type</label>
+                <select value={form.openingType || "cr"} onChange={(e) => set("openingType", e.target.value)}>
+                  <option value="cr">Cr — Payable to Tractor (देना है)</option>
+                  <option value="dr">Dr — Advance Given (लेना है)</option>
+                </select>
+              </div>
+            </>
+          )}
+
+          {kind === "tractor-payment" && (
+            <>
+              <TractorSelect label="Tractor *" {...tractorProps} />
+              <div className="field">
+                <label>Bhada Paid Amount (₹) *</label>
+                <input type="number" step="0.01" value={form.amount || ""} onChange={(e) => set("amount", e.target.value)} required />
+              </div>
+              <div className="field">
+                <label>Payment Mode</label>
+                <select value={form.mode || "cash"} onChange={(e) => set("mode", e.target.value)}>
+                  <option value="cash">{t.cash}</option>
+                  <option value="online">{t.online}</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Paid To (Driver / Owner)</label>
+                <input value={form.paidTo || ""} onChange={(e) => set("paidTo", e.target.value)} />
+              </div>
+              <div className="field full">
+                <label>Note / Settlement Remarks (Goes to Bhatta Kharcha)</label>
+                <input value={form.note || ""} onChange={(e) => set("note", e.target.value)} placeholder="e.g. Settled 5 trips bhada" />
+              </div>
+              <ProofField {...proofProps} />
             </>
           )}
 

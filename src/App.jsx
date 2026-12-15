@@ -38,6 +38,7 @@ import RecordModal from "./components/RecordModal.jsx";
 import PartyLedgerDrawer from "./components/PartyLedgerDrawer.jsx";
 import PrintBillModal from "./components/PrintBillModal.jsx";
 import KpiDetailModal from "./components/KpiDetailModal.jsx";
+import TractorKhaataDrawer from "./components/TractorKhaataDrawer.jsx";
 
 const NAV_GROUPS = [
   {
@@ -92,6 +93,7 @@ export default function App() {
   const [modal, setModal] = useState(null);
   const [kpiModal, setKpiModal] = useState(null);
   const [activeParty, setActiveParty] = useState(null);
+  const [activeTractor, setActiveTractor] = useState(null);
   const [printBill, setPrintBill] = useState(null);
   const [mediaPreview, setMediaPreview] = useState("");
 
@@ -104,7 +106,7 @@ export default function App() {
   const [expTo, setExpTo] = useState("");
   const [daybookModeFilter, setDaybookModeFilter] = useState("all");
   const [raseedFilter, setRaseedFilter] = useState("all");
-  const [tractorTab, setTractorTab] = useState("trips");
+  const [tractorTab, setTractorTab] = useState("khaata");
   const [wageTab, setWageTab] = useState("attendance");
   const [stockTab, setStockTab] = useState("matrix");
   const [reportTab, setReportTab] = useState("pnl");
@@ -345,17 +347,19 @@ export default function App() {
     )
     .filter(matchesSearch);
   const tractors = liveRecords.filter((r) => r.kind === "tractor");
+  const tractorPayments = records.filter((r) => r.kind === "tractor-payment").filter(matchesSearch);
   const drivers = liveRecords.filter((r) => r.kind === "driver");
   const workers = liveRecords.filter((r) => r.kind === "worker");
   const leads = liveRecords.filter((r) => r.kind === "lead").filter(matchesSearch);
   const reminders = liveRecords.filter((r) => r.kind === "reminder").filter(matchesSearch);
 
-  // Expenses includes direct expenses AND holder-tx 'spent' seamlessly!
+  // Expenses includes direct expenses, holder-tx 'spent', and paid tractor bhada ('tractor-payment')!
   const expensesList = records
     .filter(
       (r) =>
         r.kind === "expense" ||
-        (r.kind === "holder-tx" && r.data.type === "spent")
+        (r.kind === "holder-tx" && r.data.type === "spent") ||
+        r.kind === "tractor-payment"
     )
     .filter(matchesSearch);
 
@@ -1095,37 +1099,186 @@ export default function App() {
           )}
 
           {/* 10. GEDA & TRACTORS */}
-          {tab === "tractors" && (
-            <>
-              <div className="page-head">
-                <div>
-                  <h1>{t.tractors}</h1>
-                  <p>Geda trips, Reta haulage, Tractors & Drivers linked with Party Khata</p>
+          {tab === "tractors" && (() => {
+            const tk = summary?.tractorKhaatas || { tractors: [], totalCredited: 0, totalDebited: 0, totalTractorPayable: 0 };
+            return (
+              <>
+                <div className="page-head">
+                  <div>
+                    <h1>{t.tractors}</h1>
+                    <p>Tractor Bhada Khaata (auto-credited from Sales/Trips; payments deduct balance & post to Bhatta Kharcha)</p>
+                  </div>
+                  {!user.readOnly && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn btn-primary" onClick={() => openCreate("tractor-payment", "Pay Tractor Bhada")}>
+                        <Plus size={14} /> Pay Bhada
+                      </button>
+                      <button className="btn" onClick={() => openCreate("geda", "Record Geda / Delivery Trip")}>
+                        <Plus size={14} /> Add Trip
+                      </button>
+                      <button className="btn" onClick={() => openCreate("tractor", "Add Tractor Account")}>
+                        <Plus size={14} /> Tractor
+                      </button>
+                      <button className="btn" onClick={() => openCreate("driver", "Add Driver")}>
+                        <Plus size={14} /> Driver
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {!user.readOnly && (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn btn-primary" onClick={() => openCreate("geda", "Record Geda / Delivery Trip")}>
-                      <Plus size={14} /> Add Trip
+
+                <div className="kpi-grid">
+                  <div className="kpi-card">
+                    <div className="kpi-top">Total Bhada Credited (Cr)</div>
+                    <div className="kpi-val c-indigo">{rupee(tk.totalCredited)}</div>
+                    <div className="kpi-sub">Accrued from customer Sales & Geda trips</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-top">Total Bhada Paid / Debited (Dr)</div>
+                    <div className="kpi-val c-green">{rupee(tk.totalDebited)}</div>
+                    <div className="kpi-sub">Posted to Bhatta Kharcha & Cashbook</div>
+                  </div>
+                  <div className="kpi-card dark">
+                    <div className="kpi-top">Remaining Tractor Payable (Cr)</div>
+                    <div className="kpi-val" style={{ color: "#fbbf24" }}>{rupee(tk.totalTractorPayable)}</div>
+                    <div className="kpi-sub">{tk.tractors.length} tractor accounts tracked</div>
+                  </div>
+                </div>
+
+                <div className="subtabs">
+                  {[
+                    ["khaata", `TRACTOR KHAATA (${tk.tractors.length})`],
+                    ["payments", `BHADA PAYMENTS (${tractorPayments.length})`],
+                    ["trips", `TRIPS (${gedaTrips.length})`],
+                    ["tractors", `TRACTORS (${tractors.length})`],
+                    ["drivers", `DRIVERS (${drivers.length})`],
+                  ].map(([tt, lbl]) => (
+                    <button key={tt} className={`subtab ${tractorTab === tt ? "active" : ""}`} onClick={() => setTractorTab(tt)}>
+                      {lbl}
                     </button>
-                    <button className="btn" onClick={() => openCreate("tractor", "Add Tractor")}>
-                      <Plus size={14} /> Tractor
-                    </button>
-                    <button className="btn" onClick={() => openCreate("driver", "Add Driver")}>
-                      <Plus size={14} /> Driver
-                    </button>
+                  ))}
+                </div>
+
+                {tractorTab === "khaata" && (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Tractor Account</th>
+                          <th>Driver</th>
+                          <th className="num">Trips</th>
+                          <th className="num">Credited (Cr)</th>
+                          <th className="num">Paid / Debited (Dr)</th>
+                          <th className="num">Balance</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tk.tractors.map((k) => {
+                          const tDoc = tractors.find((tr) => String(tr._id) === String(k.tractorId));
+                          return (
+                            <tr key={k.key}>
+                              <td>
+                                <b style={{ color: "#4f46e5", cursor: "pointer" }} onClick={() => setActiveTractor(k.key)}>
+                                  {k.tractorName}
+                                </b>
+                              </td>
+                              <td>{k.driverName || "—"}</td>
+                              <td className="num">{k.totalTrips}</td>
+                              <td className="num c-green">{rupee(k.totalCredited)}</td>
+                              <td className="num c-red">{rupee(k.totalDebited)}</td>
+                              <td className="num">
+                                <b>{rupee(k.absBalance)}</b>{" "}
+                                <span className={`badge ${k.balanceType === "cr" ? "badge-amber" : k.balanceType === "dr" ? "badge-indigo" : "badge-green"}`}>
+                                  {k.balanceType === "cr" ? "Cr Payable" : k.balanceType === "dr" ? "Dr Advance" : "Settled"}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                                  <button className="btn btn-sm btn-primary" onClick={() => setActiveTractor(k.key)}>
+                                    Open Khaata
+                                  </button>
+                                  {!user.readOnly && (
+                                    <button
+                                      className="btn btn-sm"
+                                      onClick={() =>
+                                        openCreate("tractor-payment", "Pay Tractor Bhada", {
+                                          tractorId: k.tractorId || "__custom__",
+                                          tractorName: k.tractorName,
+                                          amount: k.payable > 0 ? k.payable : "",
+                                          paidTo: k.driverName || "",
+                                        })
+                                      }
+                                    >
+                                      Pay Bhada
+                                    </button>
+                                  )}
+                                  {!user.readOnly && tDoc && (
+                                    <button className="btn btn-sm" onClick={() => openEdit(tDoc, "Tractor")}>
+                                      <Edit3 size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {!tk.tractors.length && (
+                          <tr><td colSpan={7} className="empty">No tractor accounts or trips yet — select a tractor on any Sale or add a Tractor!</td></tr>
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 )}
-              </div>
 
-              <div className="subtabs">
-                {["trips", "tractors", "drivers"].map((tt) => (
-                  <button key={tt} className={`subtab ${tractorTab === tt ? "active" : ""}`} onClick={() => setTractorTab(tt)}>
-                    {tt.toUpperCase()}
-                  </button>
-                ))}
-              </div>
+                {tractorTab === "payments" && (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Ref</th>
+                          <th>Tractor</th>
+                          <th>Paid To</th>
+                          <th>Mode</th>
+                          <th className="num">Amount (Dr / Kharcha)</th>
+                          <th>Note</th>
+                          <th>Proof</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tractorPayments.map((r) => (
+                          <tr key={r._id} className={r.voided ? "void" : ""}>
+                            <td>{r.date}</td>
+                            <td><span className="badge badge-indigo">{r.serialNo || "—"}</span></td>
+                            <td><b>{r.data.tractorName || "—"}</b></td>
+                            <td>{r.data.paidTo || "—"}</td>
+                            <td>{r.data.mode}</td>
+                            <td className="num c-red"><b>{rupee(r.data.amount)}</b></td>
+                            <td>{r.data.note || "—"}</td>
+                            <td>
+                              {r.data.proof ? (
+                                <button className="btn btn-sm" onClick={() => setMediaPreview(r.data.proof)}>
+                                  <Eye size={12} />
+                                </button>
+                              ) : "—"}
+                            </td>
+                            <td>
+                              {!user.readOnly && (
+                                <button className="btn btn-sm" onClick={() => openEdit(r, "Tractor Bhada Payment")}>
+                                  <Edit3 size={12} /> Edit
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {!tractorPayments.length && <tr><td colSpan={9} className="empty">{t.noData}</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
-              {tractorTab === "trips" && (
+                {tractorTab === "trips" && (
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -1217,7 +1370,8 @@ export default function App() {
                 </div>
               )}
             </>
-          )}
+            );
+          })()}
 
           {/* 11. WAGES, ATTENDANCE & HOLDERS */}
           {tab === "wages" && (
@@ -1315,20 +1469,23 @@ export default function App() {
                     <tbody>
                       {filteredExps.map((r) => {
                         const isHolder = r.kind === "holder-tx";
+                        const isTractorPay = r.kind === "tractor-payment";
                         return (
                           <tr key={r._id} className={r.voided ? "void" : ""}>
                             <td>{r.date}</td>
-                            <td><b>{r.data.category || "Misc"}</b></td>
+                            <td><b>{isTractorPay ? "Tractor Bhada" : r.data.category || "Misc"}</b></td>
                             <td>
                               {isHolder ? (
                                 <span className="badge badge-indigo">Via Holder: {r.data.personName}</span>
+                              ) : isTractorPay ? (
+                                <span className="badge badge-amber">Tractor: {r.data.tractorName}{r.data.paidTo ? ` (${r.data.paidTo})` : ""}</span>
                               ) : (
                                 r.data.paidTo || r.data.partyName || "—"
                               )}
                             </td>
                             <td>
                               <span className={`badge ${r.data.status === "unpaid" ? "badge-red" : "badge-green"}`}>
-                                {isHolder ? "Paid (Holder)" : r.data.status}
+                                {isHolder ? "Paid (Holder)" : isTractorPay ? "Paid (Bhada)" : r.data.status}
                               </span>
                             </td>
                             <td>{r.data.mode}</td>
@@ -1343,7 +1500,7 @@ export default function App() {
                             </td>
                             <td>
                               {!user.readOnly && (
-                                <button className="btn btn-sm" onClick={() => openEdit(r, isHolder ? "Holder Expense" : "Expense")}>
+                                <button className="btn btn-sm" onClick={() => openEdit(r, isHolder ? "Holder Expense" : isTractorPay ? "Tractor Bhada Payment" : "Expense")}>
                                   <Edit3 size={12} /> Edit
                                 </button>
                               )}
@@ -1566,6 +1723,24 @@ export default function App() {
         />
       )}
 
+      {activeTractor && (() => {
+        const khaata = (summary?.tractorKhaatas?.tractors || []).find((k) => k.key === activeTractor);
+        const tRec = khaata?.tractorId
+          ? tractors.find((tr) => String(tr._id) === String(khaata.tractorId))
+          : null;
+        return khaata ? (
+          <TractorKhaataDrawer
+            khaata={khaata}
+            tractorRecord={tRec}
+            records={records}
+            user={user}
+            onClose={() => setActiveTractor(null)}
+            onEditRecord={(rec, titleOverride) => openEdit(rec, titleOverride)}
+            onPayBhada={(prefill) => openCreate("tractor-payment", "Pay Tractor Bhada", prefill)}
+          />
+        ) : null;
+      })()}
+
       {printBill && (
         <PrintBillModal
           bill={printBill}
@@ -1632,6 +1807,7 @@ function PeriodView({ t, company, records, ledgerByParty, user, onEdit, onPrint,
     (r) =>
       r.kind === "expense" ||
       (r.kind === "holder-tx" && r.data.type === "spent") ||
+      r.kind === "tractor-payment" ||
       (r.kind === "jalai" && Number(r.data.cashExpense || 0) > 0)
   );
   const paymentRows = inRange.filter((r) => r.kind === "payment");
@@ -2603,6 +2779,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
       r.date <= to &&
       (r.kind === "expense" ||
         (r.kind === "holder-tx" && r.data.type === "spent") ||
+        r.kind === "tractor-payment" ||
         (r.kind === "jalai" && Number(r.data.cashExpense || 0) > 0))
   );
 
@@ -2800,14 +2977,17 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
                 {periodExpenses.map((r) => {
                   const isHolder = r.kind === "holder-tx";
                   const isJalai = r.kind === "jalai";
+                  const isTractorPay = r.kind === "tractor-payment";
                   const amt = isJalai ? r.data.cashExpense : r.data.amount;
                   return (
                     <tr key={r._id}>
                       <td>{r.date}</td>
-                      <td><b>{isJalai ? `Jalai (${r.data.batchName})` : r.data.category || "Misc"}</b></td>
+                      <td><b>{isJalai ? `Jalai (${r.data.batchName})` : isTractorPay ? "Tractor Bhada" : r.data.category || "Misc"}</b></td>
                       <td>
                         {isHolder ? (
                           <span className="badge badge-indigo">Via Holder: {r.data.personName}</span>
+                        ) : isTractorPay ? (
+                          <span className="badge badge-amber">Tractor: {r.data.tractorName}</span>
                         ) : isJalai ? (
                           "Kiln Firing"
                         ) : (
@@ -2816,7 +2996,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
                       </td>
                       <td>
                         <span className={`badge ${r.data.status === "unpaid" ? "badge-red" : "badge-green"}`}>
-                          {isHolder ? "Paid (Holder)" : isJalai ? "Paid" : r.data.status}
+                          {isHolder ? "Paid (Holder)" : isTractorPay ? "Paid (Bhada)" : isJalai ? "Paid" : r.data.status}
                         </span>
                       </td>
                       <td>{isJalai ? r.data.expenseMode || "cash" : r.data.mode || "cash"}</td>
@@ -2855,7 +3035,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
               <tbody>
                 <tr><td>Material / Coal Purchases</td><td className="num">{rupee(pnl.purchases)}</td></tr>
                 <tr><td>Wages (Raseed + Attendance + Manual)</td><td className="num">{rupee(pnl.totalWages)}</td></tr>
-                <tr><td>Operating Expenses (Incl. Holder Spent)</td><td className="num">{rupee(pnl.totalExpenses)}</td></tr>
+                <tr><td>Operating Expenses (Incl. Holder & Tractor Bhada Paid)</td><td className="num">{rupee(pnl.totalExpenses)}</td></tr>
                 <tr><td>Jalai & Hired Geda Costs</td><td className="num">{rupee((pnl.jalaiDirectCost || 0) + (pnl.gedaPayableCost || 0))}</td></tr>
                 <tr><td><b>Net Profit / (Loss)</b></td><td className={`num ${pnl.netProfit >= 0 ? "c-green" : "c-red"}`}><b>{rupee(pnl.netProfit)}</b></td></tr>
               </tbody>
@@ -2884,6 +3064,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
             <table>
               <tbody>
                 <tr><td>Party Payables (Cr)</td><td className="num">{rupee(bs.liabilities.payables)}</td></tr>
+                <tr><td>Unpaid Tractor Bhada (Cr)</td><td className="num">{rupee(bs.liabilities.unpaidTractorBhada)}</td></tr>
                 <tr><td>Unpaid Worker Wages</td><td className="num">{rupee(bs.liabilities.unpaidWages)}</td></tr>
                 <tr><td>Unpaid Credit Expenses</td><td className="num">{rupee(bs.liabilities.unpaidExpenses)}</td></tr>
                 <tr><td>Customer Advances Held</td><td className="num">{rupee(bs.liabilities.customerAdvances)}</td></tr>

@@ -6,6 +6,7 @@ import {
   computeStock,
   computeWages,
   computeHolders,
+  computeTractorKhaatas,
   computeWorkspaceSummary,
   computeReports,
 } from "./engine.js";
@@ -101,4 +102,75 @@ test("Cross-module sync: editing sale, purchase, raseed, jalai, holder-tx update
   const cb2027 = cashbook(crossYearRows, 10000, "2027-12-15", 50000);
   assert.equal(cb2027.closing, 8500);
   assert.equal(cb2027.closingOnline, 32500);
+});
+
+test("Tractor Khaata: Sale bhada credits tractor, payment debits balance & posts to Bhatta Kharcha", () => {
+  const rows = [
+    { _id: "tr1", kind: "tractor", date: "2026-12-01", data: { name: "UP-32-T-1111", driverName: "Suresh" } },
+    { _id: "p1", kind: "party", date: "2026-12-01", data: { name: "Ramesh", partyType: "customer" } },
+    {
+      _id: "s1",
+      kind: "sale",
+      date: "2026-12-10",
+      serialNo: "INV-0001",
+      data: {
+        partyId: "p1",
+        tractorId: "tr1",
+        brickType: "Awaal",
+        quantity: 2000,
+        rate: 7000,
+        brickAmount: 14000,
+        deliveryCharge: 1200,
+        total: 15200,
+        paidAmount: 0,
+      },
+    },
+  ];
+
+  // Before paying tractor: Sales = 15200, Tractor Cr = 1200, Bhatta Kharcha Expenses = 0
+  let tk = computeTractorKhaatas(rows);
+  assert.equal(tk.tractors[0].totalTrips, 1);
+  assert.equal(tk.tractors[0].totalCredited, 1200);
+  assert.equal(tk.tractors[0].payable, 1200);
+  let rep = computeReports(rows, { openingCash: 10000 }, "2026-12-01", "2026-12-31");
+  assert.equal(rep.pnl.totalRevenue, 15200);
+  assert.equal(rep.pnl.totalExpenses, 0);
+
+  // Pay 700 bhada to tractor -> Tractor Cr drops to 500, Cash drops 700, Bhatta Kharcha = 700
+  const withPay = [
+    ...rows,
+    {
+      _id: "tp1",
+      kind: "tractor-payment",
+      date: "2026-12-12",
+      serialNo: "TRP-0001",
+      data: { tractorId: "tr1", tractorName: "UP-32-T-1111", amount: 700, mode: "cash" },
+    },
+  ];
+  tk = computeTractorKhaatas(withPay);
+  assert.equal(tk.tractors[0].totalCredited, 1200);
+  assert.equal(tk.tractors[0].totalDebited, 700);
+  assert.equal(tk.tractors[0].payable, 500);
+  assert.equal(tk.tractors[0].balanceType, "cr");
+
+  rep = computeReports(withPay, { openingCash: 10000 }, "2026-12-01", "2026-12-31");
+  assert.equal(rep.pnl.tractorBhadaPaid, 700);
+  assert.equal(rep.pnl.totalExpenses, 700);
+  assert.equal(rep.balanceSheet.assets.cashInHand, 9300);
+  assert.equal(rep.balanceSheet.liabilities.unpaidTractorBhada, 500);
+
+  // Edit sale deliveryCharge 1200 -> 1500 & payment 700 -> 900 -> updates everywhere
+  const edited = withPay.map((r) =>
+    r._id === "s1"
+      ? { ...r, data: { ...r.data, deliveryCharge: 1500, total: 15500 } }
+      : r._id === "tp1"
+      ? { ...r, data: { ...r.data, amount: 900 } }
+      : r
+  );
+  tk = computeTractorKhaatas(edited);
+  assert.equal(tk.tractors[0].totalCredited, 1500);
+  assert.equal(tk.tractors[0].totalDebited, 900);
+  assert.equal(tk.tractors[0].payable, 600);
+  rep = computeReports(edited, { openingCash: 10000 }, "2026-12-01", "2026-12-31");
+  assert.equal(rep.pnl.totalExpenses, 900);
 });
