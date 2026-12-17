@@ -502,6 +502,27 @@ async function hydrateForeignKeys(companyId, kind, rawData) {
   if (data.holderId && byId.has(String(data.holderId))) {
     data.personName = byId.get(String(data.holderId)).data.name;
   }
+  if (kind === "raseed" && (data.rate === "" || data.rate === undefined || data.rate === null)) {
+    const wt = data.workType || "pather";
+    const prevRaseeds = all
+      .filter(
+        (r) =>
+          !r.voided &&
+          r.kind === "raseed" &&
+          (r.data?.workType || "pather") === wt &&
+          ((data.partyId && String(r.data?.partyId) === String(data.partyId)) ||
+            (data.partyName &&
+              String(r.data?.partyName || "").trim().toLowerCase() ===
+                String(data.partyName).trim().toLowerCase())) &&
+          Number(r.data?.rate || 0) > 0
+      )
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    if (prevRaseeds.length) {
+      data.rate = Number(prevRaseeds[0].data.rate);
+    } else if (data.partyId && byId.has(String(data.partyId))) {
+      data.rate = Number(byId.get(String(data.partyId)).data?.defaultRate || 0);
+    }
+  }
   return data;
 }
 

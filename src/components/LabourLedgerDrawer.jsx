@@ -10,6 +10,7 @@ export default function LabourLedgerDrawer({
   onClose,
   onEditRecord,
   onPayLabour,
+  onAddWork,
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -23,12 +24,13 @@ export default function LabourLedgerDrawer({
     return true;
   });
 
-  const qtyLabel =
-    labour.workType === "bharai" || labour.workType === "nikashi"
-      ? `${num(labour.totalQty)} Lines / Qty`
-      : labour.totalQty > 0
-      ? `${num(labour.totalQty)} Bricks`
-      : "";
+  const isPather = labour.workType === "pather";
+  const isLineWork = labour.workType === "bharai" || labour.workType === "nikashi";
+  const qtyLabel = isLineWork
+    ? `${num(labour.totalQty)} Lines / Qty`
+    : labour.totalQty > 0
+    ? `${num(labour.totalQty)} Bricks`
+    : "";
 
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -39,6 +41,7 @@ export default function LabourLedgerDrawer({
             <small style={{ color: "#64748b" }}>
               {labour.role || sectionLabel}
               {qtyLabel ? ` · ${qtyLabel}` : ""} · Entries: {labour.entriesCount ?? (labour.accruals?.length || 0)} · Payments: {labour.paymentsCount ?? (labour.payments?.length || 0)}
+              {labour.lastRate > 0 ? ` · Prev Rate: ${rupee(labour.lastRate)}` : ""}
             </small>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -47,10 +50,11 @@ export default function LabourLedgerDrawer({
               onClick={() =>
                 exportCsv(
                   `${labour.workerName}-${sectionLabel}-ledger.csv`,
-                  ["Date", "Ref", "Particulars", "Earned (Cr)", "Paid (Dr)", "Balance"],
+                  ["Date", "Ref", "Brick Qty / Lines", "Particulars", "Earned (Cr)", "Paid (Dr)", "Balance"],
                   filteredTimeline.map((r) => [
                     r.date,
                     r.serialNo,
+                    r.quantity || 0,
                     r.particulars,
                     r.cr || 0,
                     r.dr || 0,
@@ -119,19 +123,38 @@ export default function LabourLedgerDrawer({
             )}
           </div>
           {!user.readOnly && (
-            <button
-              className="btn btn-primary"
-              onClick={() =>
-                onPayLabour({
-                  workerName: labour.workerName,
-                  workerId: labour.workerId || "",
-                  workType: labour.workType || "",
-                  amount: labour.netPayable > 0 ? labour.netPayable : "",
-                })
-              }
-            >
-              <Plus size={14} /> Pay Labour
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {onAddWork && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() =>
+                    onAddWork({
+                      partyId: labour.partyId || "",
+                      workType: labour.workType || "pather",
+                      wageBasis: isLineWork ? "per-line" : "per-1000",
+                      rate: labour.lastRate > 0 ? labour.lastRate : "",
+                      prevRate: labour.lastRate || 0,
+                      quickPathai: true,
+                    })
+                  }
+                >
+                  <Plus size={14} /> {isPather ? "Add Brick Quantity" : isLineWork ? "Add Lines / Work" : "Add Work"}
+                </button>
+              )}
+              <button
+                className="btn btn-success"
+                onClick={() =>
+                  onPayLabour({
+                    workerName: labour.workerName,
+                    workerId: labour.workerId || "",
+                    workType: labour.workType || "",
+                    amount: labour.netPayable > 0 ? labour.netPayable : "",
+                  })
+                }
+              >
+                <Plus size={14} /> Pay Labour
+              </button>
+            </div>
           )}
         </div>
 
@@ -141,6 +164,7 @@ export default function LabourLedgerDrawer({
               <tr>
                 <th>Date</th>
                 <th>Ref</th>
+                <th className="num">{isLineWork ? "Lines / Qty" : "Brick Quantity"}</th>
                 <th>Work / Payment Details</th>
                 <th className="num">Earned (Cr)</th>
                 <th className="num">Paid (Dr)</th>
@@ -159,6 +183,13 @@ export default function LabourLedgerDrawer({
                         <span className="badge badge-slate">
                           {row.serialNo || row.recordKind}
                         </span>
+                      </td>
+                      <td className="num">
+                        {row.recordKind === "raseed" && row.quantity > 0 ? (
+                          <b>{num(row.quantity)}</b>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td>{row.particulars}</td>
                       <td className="num c-indigo">{row.cr ? rupee(row.cr) : "—"}</td>
@@ -192,7 +223,7 @@ export default function LabourLedgerDrawer({
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} className="empty">
+                  <td colSpan={8} className="empty">
                     No work entries or payments yet
                   </td>
                 </tr>

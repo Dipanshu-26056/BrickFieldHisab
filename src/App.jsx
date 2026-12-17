@@ -1044,8 +1044,23 @@ export default function App() {
                   </div>
                   {!user.readOnly && (
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {raseedFilter === "pather" && (
+                        <button
+                          className="btn btn-primary"
+                          onClick={() =>
+                            openCreate("party", "Add New Pather", {
+                              partyType: "labour",
+                              workSection: "pather",
+                              openingBalance: 0,
+                              openingType: "cr",
+                            })
+                          }
+                        >
+                          <Plus size={15} /> Add New Pather
+                        </button>
+                      )}
                       <button
-                        className="btn btn-primary"
+                        className={raseedFilter === "pather" ? "btn" : "btn btn-primary"}
                         onClick={() =>
                           openCreate("raseed", `Add ${secTitle} Entry`, {
                             workType: ["pather", "bharai", "nikashi"].includes(raseedFilter) ? raseedFilter : "pather",
@@ -1053,7 +1068,7 @@ export default function App() {
                           })
                         }
                       >
-                        <Plus size={15} /> Add {secTitle}
+                        <Plus size={15} /> Add {secTitle === "Pather" ? "Pathai" : secTitle}
                       </button>
                       <button
                         className="btn"
@@ -2045,6 +2060,13 @@ export default function App() {
             onClose={() => setActiveLabour(null)}
             onEditRecord={(rec, titleOverride) => openEdit(rec, titleOverride)}
             onPayLabour={(prefill) => openCreate("wage-payment", "Pay Labour", prefill)}
+            onAddWork={(prefill) =>
+              openCreate(
+                "raseed",
+                prefill.workType === "pather" ? "Add Brick Quantity (Pathai)" : "Add Work",
+                prefill
+              )
+            }
           />
         ) : null;
       })()}

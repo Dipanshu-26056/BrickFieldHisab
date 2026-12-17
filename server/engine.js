@@ -1037,6 +1037,19 @@ export function computeWages(rows) {
   };
 
   for (const w of workers) ensureWorker(w.data.name, w._id);
+  const labourParties = live.filter(
+    (r) => r.kind === "party" && ["labour", "contractor", "staff"].includes(r.data.partyType)
+  );
+  for (const lp of labourParties) {
+    const w = ensureWorker(lp.data.name, "");
+    if (w) {
+      w.partyId = String(lp._id);
+      if (!w.defaultRate && Number(lp.data.defaultRate || 0) > 0) {
+        w.defaultRate = money(lp.data.defaultRate);
+      }
+      if (lp.data.workSection) w.workSection = lp.data.workSection;
+    }
+  }
 
   for (const r of live) {
     const d = r.data;
@@ -1136,6 +1149,9 @@ export function computeWages(rows) {
         recordId: a.recordId,
         recordKind: a.recordKind,
         serialNo: a.serialNo || "",
+        quantity: a.quantity || 0,
+        rate: a.rate || 0,
+        wageBasis: a.wageBasis || "",
         date: a.date,
         createdAt: a.createdAt || "",
         particulars: a.label,
@@ -1212,7 +1228,11 @@ export function computeWages(rows) {
     for (const wt of ["pather", "bharai", "nikashi", "machine"]) {
       const wtAccruals = w.accruals.filter((a) => a.recordKind === "raseed" && a.workType === wt);
       const wtDirectPayments = w.payments.filter((p) => p.workType === wt);
-      if (!wtAccruals.length && !wtDirectPayments.length) continue;
+      const isAssignedSection = w.workSection === wt;
+      if (!wtAccruals.length && !wtDirectPayments.length && !isAssignedSection) continue;
+
+      const lastAccrual = wtAccruals[wtAccruals.length - 1];
+      const lastRate = money(lastAccrual?.rate ?? w.defaultRate ?? 0);
 
       const earned = money(wtAccruals.reduce((s, a) => s + a.owed, 0));
       const directPaid = money(wtDirectPayments.reduce((s, p) => s + p.amount, 0));
@@ -1232,6 +1252,7 @@ export function computeWages(rows) {
         workerId: w.workerId,
         partyId: w.partyId,
         workerName: w.workerName,
+        lastRate,
         totalQty: wtAccruals.reduce((s, a) => s + Number(a.quantity || 0), 0),
         entriesCount: wtAccruals.length,
         paymentsCount: wtPayments.length,

@@ -243,7 +243,7 @@ export default function RecordModal({
   // Live calculations preview
   const liveCalc = useMemo(() => {
     const qty = Number(form.quantity || 0);
-    const rate = Number(form.rate || 0);
+    const rate = Number(form.rate !== "" && form.rate != null ? form.rate : form.prevRate || 0);
     if (kind === "raseed") {
       const basis = form.wageBasis || (["bharai", "nikashi"].includes(form.workType) ? "per-line" : "per-1000");
       const baseAmt =
@@ -264,7 +264,7 @@ export default function RecordModal({
       baseAmt: Math.round(baseAmt * 100) / 100,
       total: Math.round((baseAmt + extra) * 100) / 100,
     };
-  }, [kind, form.quantity, form.rate, form.unit, form.wageBasis, form.workType, form.manualTotal, form.totalAmount, form.deliveryCharge, form.freightCharge]);
+  }, [kind, form.quantity, form.rate, form.prevRate, form.unit, form.wageBasis, form.workType, form.manualTotal, form.totalAmount, form.deliveryCharge, form.freightCharge]);
 
   const handleProof = async (e) => {
     const file = e.target.files?.[0];
@@ -550,28 +550,43 @@ export default function RecordModal({
           {kind === "party" && (
             <>
               <div className="field">
-                <label>Party Name *</label>
+                <label>{form.workSection ? `${form.workSection.toUpperCase()} Labour Name *` : "Party Name *"}</label>
                 <input value={form.name || ""} onChange={(e) => set("name", e.target.value)} required />
               </div>
-              <div className="field">
-                <label>Party Type</label>
-                <select value={form.partyType || "customer"} onChange={(e) => set("partyType", e.target.value)}>
-                  <option value="customer">Customer (ग्राहक)</option>
-                  <option value="dealer">Dealer (डीलर)</option>
-                  <option value="supplier">Supplier (सप्लायर)</option>
-                  <option value="labour">Labour / Jamadar (मजदूर / जमादार)</option>
-                  <option value="contractor">Contractor (ठेकेदार)</option>
-                  <option value="staff">Staff / Driver (स्टाफ)</option>
-                </select>
-              </div>
+              {!form.workSection ? (
+                <div className="field">
+                  <label>Party Type</label>
+                  <select value={form.partyType || "customer"} onChange={(e) => set("partyType", e.target.value)}>
+                    <option value="customer">Customer (ग्राहक)</option>
+                    <option value="dealer">Dealer (डीलर)</option>
+                    <option value="supplier">Supplier (सप्लायर)</option>
+                    <option value="labour">Labour / Jamadar (मजदूर / जमादार)</option>
+                    <option value="contractor">Contractor (ठेकेदार)</option>
+                    <option value="staff">Staff / Driver (स्टाफ)</option>
+                  </select>
+                </div>
+              ) : (
+                <div className="field">
+                  <label>Default Rate / 1,000 Bricks (₹ Optional)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.defaultRate ?? ""}
+                    onChange={(e) => set("defaultRate", e.target.value)}
+                    placeholder="Optional default rate"
+                  />
+                </div>
+              )}
               <div className="field">
                 <label>Mobile Number</label>
                 <input value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} placeholder="10-digit mobile" />
               </div>
-              <div className="field">
-                <label>GSTIN (Optional)</label>
-                <input value={form.gstin || ""} onChange={(e) => set("gstin", e.target.value)} />
-              </div>
+              {!form.workSection && (
+                <div className="field">
+                  <label>GSTIN (Optional)</label>
+                  <input value={form.gstin || ""} onChange={(e) => set("gstin", e.target.value)} />
+                </div>
+              )}
               <div className="field">
                 <label>Opening Balance (₹)</label>
                 <input
@@ -859,36 +874,40 @@ export default function RecordModal({
           {kind === "raseed" && (
             <>
               <PartySelect label="Labour Name *" {...partyProps} />
-              <div className="field">
-                <label>Section / Work Type</label>
-                <select
-                  value={form.workType || "pather"}
-                  onChange={(e) => {
-                    const wt = e.target.value;
-                    setForm((f) => ({
-                      ...f,
-                      workType: wt,
-                      wageBasis: ["bharai", "nikashi"].includes(wt) ? "per-line" : "per-1000",
-                    }));
-                  }}
-                >
-                  <option value="pather">Pather / Pathai (कच्ची ईंट पथाई)</option>
-                  <option value="bharai">Kachi Bhari / Bharai (भट्ठा भराई)</option>
-                  <option value="nikashi">Nikashi (पक्की ईंट निकासी)</option>
-                  <option value="machine">Brick Machine / Standing (मशीन)</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Wage Calculation Basis *</label>
-                <select
-                  value={form.wageBasis || "per-1000"}
-                  onChange={(e) => set("wageBasis", e.target.value)}
-                >
-                  <option value="per-1000">Per 1,000 Bricks (हज़ार के हिसाब से)</option>
-                  <option value="per-line">Per Line Filled (लाइन के हिसाब से)</option>
-                  <option value="manual">Manual / Custom Basis (अन्य / मैनुअल)</option>
-                </select>
-              </div>
+              {!form.quickPathai && (
+                <>
+                  <div className="field">
+                    <label>Section / Work Type</label>
+                    <select
+                      value={form.workType || "pather"}
+                      onChange={(e) => {
+                        const wt = e.target.value;
+                        setForm((f) => ({
+                          ...f,
+                          workType: wt,
+                          wageBasis: ["bharai", "nikashi"].includes(wt) ? "per-line" : "per-1000",
+                        }));
+                      }}
+                    >
+                      <option value="pather">Pather / Pathai (कच्ची ईंट पथाई)</option>
+                      <option value="bharai">Kachi Bhari / Bharai (भट्ठा भराई)</option>
+                      <option value="nikashi">Nikashi (पक्की ईंट निकासी)</option>
+                      <option value="machine">Brick Machine / Standing (मशीन)</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Wage Calculation Basis *</label>
+                    <select
+                      value={form.wageBasis || "per-1000"}
+                      onChange={(e) => set("wageBasis", e.target.value)}
+                    >
+                      <option value="per-1000">Per 1,000 Bricks (हज़ार के हिसाब से)</option>
+                      <option value="per-line">Per Line Filled (लाइन के हिसाब से)</option>
+                      <option value="manual">Manual / Custom Basis (अन्य / मैनुअल)</option>
+                    </select>
+                  </div>
+                </>
+              )}
               {form.wageBasis === "manual" && (
                 <div className="field">
                   <label>Custom Basis Name (e.g. Per Trip / Day / Lump Sum)</label>
@@ -947,17 +966,17 @@ export default function RecordModal({
               <div className="field">
                 <label>
                   {form.wageBasis === "per-line"
-                    ? "Rate per Line (₹) *"
+                    ? "Rate per Line (₹)"
                     : form.wageBasis === "manual"
                     ? "Rate per Unit (₹)"
-                    : "Labour Rate per 1,000 (₹) *"}
+                    : "Rate per 1,000 Bricks (₹ — blank = previous)"}
                 </label>
                 <input
                   type="number"
                   step="0.01"
-                  value={form.rate ?? 0}
+                  value={form.rate ?? ""}
+                  placeholder={form.prevRate ? `Prev: ₹${form.prevRate}` : "Uses previous rate if blank"}
                   onChange={(e) => set("rate", e.target.value)}
-                  required={!(form.wageBasis === "manual" && form.manualTotal)}
                 />
               </div>
               {form.wageBasis === "manual" && (
