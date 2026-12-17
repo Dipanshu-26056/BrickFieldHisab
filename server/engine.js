@@ -488,6 +488,32 @@ export function partyLedger(partyId, rows, asOf = "9999-12-31") {
     }
   }
 
+  const partyNameLower = String(party?.data?.name || "").trim().toLowerCase();
+  const wagePayouts = relevant.filter(
+    (r) =>
+      r.kind === "wage-payment" &&
+      (String(r.data.partyId || "") === pid ||
+        (partyNameLower &&
+          String(r.data.workerName || "").trim().toLowerCase() === partyNameLower))
+  );
+  for (const wp of wagePayouts) {
+    const amt = money(wp.data.amount || 0);
+    if (amt <= 0) continue;
+    poolPayouts = money(poolPayouts + amt);
+    totalPayouts = money(totalPayouts + amt);
+    timeline.push({
+      recordId: String(wp._id),
+      recordKind: "wage-payment",
+      serialNo: wp.serialNo || "",
+      date: wp.date,
+      particulars: `Labour Payment (${wp.data.mode || "cash"})${wp.data.workType ? " · " + wp.data.workType : ""}${wp.data.note ? " · " + wp.data.note : ""}`,
+      dr: amt,
+      cr: 0,
+      mode: wp.data.mode || "cash",
+      proof: wp.data.proof || "",
+    });
+  }
+
   // FIFO allocate receipts to receivable charges
   receivableCharges.sort(
     (a, b) => a.date.localeCompare(b.date) || new Date(a.createdAt || 0) - new Date(b.createdAt || 0)
@@ -1137,6 +1163,33 @@ export function computeWages(rows) {
         proof: d.proof || "",
       });
     }
+
+    if (r.kind === "payment" && ["payout", "wage-payout"].includes(d.paymentType)) {
+      const pId = String(d.partyId || "");
+      const pDoc = pId ? lookups.parties.get(pId) : null;
+      const isLabourParty =
+        pDoc && ["labour", "contractor", "staff"].includes(pDoc.data?.partyType);
+      const targetName = d.partyName || pDoc?.data?.name || d.workerName || "";
+      const key = String(targetName).trim().toLowerCase();
+      if (isLabourParty || d.paymentType === "wage-payout" || (key && workerMap.has(key))) {
+        const w = ensureWorker(targetName, d.workerId);
+        if (w) {
+          if (pId && !w.partyId) w.partyId = pId;
+          w.payments.push({
+            recordId: String(r._id),
+            recordKind: "payment",
+            serialNo: r.serialNo || "",
+            workType: d.workType || w.workSection || "",
+            date: r.date,
+            createdAt: r.createdAt || "",
+            amount: money(d.amount || 0),
+            mode: d.mode || "cash",
+            note: d.note || d.paidBy || "Via Payments / Khata",
+            proof: d.proof || "",
+          });
+        }
+      }
+    }
   }
 
   const summaries = [];
@@ -1161,7 +1214,7 @@ export function computeWages(rows) {
       })),
       ...payments.map((p) => ({
         recordId: p.recordId,
-        recordKind: "wage-payment",
+        recordKind: p.recordKind || "wage-payment",
         serialNo: p.serialNo || "",
         date: p.date,
         createdAt: p.createdAt || "",
@@ -1225,11 +1278,17 @@ export function computeWages(rows) {
     const generalPayments = w.payments.filter((p) => !p.workType || !byWorkType[p.workType]);
     let generalPool = money(generalPayments.reduce((s, p) => s + p.amount, 0));
 
-    for (const wt of ["pather", "bharai", "nikashi", "machine"]) {
+    const activeTypes = ["pather", "bharai", "nikashi", "machine"].filter((wt) => {
+      const hasAcc = w.accruals.some((a) => a.recordKind === "raseed" && a.workType === wt);
+      const hasDir = w.payments.some((p) => p.workType === wt);
+      return hasAcc || hasDir || w.workSection === wt;
+    });
+
+    for (let idx = 0; idx < activeTypes.length; idx++) {
+      const wt = activeTypes[idx];
       const wtAccruals = w.accruals.filter((a) => a.recordKind === "raseed" && a.workType === wt);
       const wtDirectPayments = w.payments.filter((p) => p.workType === wt);
-      const isAssignedSection = w.workSection === wt;
-      if (!wtAccruals.length && !wtDirectPayments.length && !isAssignedSection) continue;
+      const isLast = idx === activeTypes.length - 1;
 
       const lastAccrual = wtAccruals[wtAccruals.length - 1];
       const lastRate = money(lastAccrual?.rate ?? w.defaultRate ?? 0);
@@ -1237,7 +1296,7 @@ export function computeWages(rows) {
       const earned = money(wtAccruals.reduce((s, a) => s + a.owed, 0));
       const directPaid = money(wtDirectPayments.reduce((s, p) => s + p.amount, 0));
       const needFromGeneral = Math.max(0, money(earned - directPaid));
-      const appliedGeneral = Math.min(generalPool, needFromGeneral);
+      const appliedGeneral = isLast ? generalPool : Math.min(generalPool, needFromGeneral);
       generalPool = money(generalPool - appliedGeneral);
 
       const paid = money(directPaid + appliedGeneral);

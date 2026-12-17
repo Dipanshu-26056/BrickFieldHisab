@@ -202,4 +202,19 @@ test("Pather, Bharai, Nikashi labour accounts & wage-payment timeline sync", () 
   const cb = cashbook(rows, 10000, "2026-12-12", 5000);
   assert.equal(cb.closing, 8500);
   assert.equal(cb.closingOnline, 4000);
+
+  // Bidirectional sync: payout via Payments/Khata (kind='payment') updates Pather ledger,
+  // and wage-payment updates Khata (partyLedger)!
+  const withKhataPay = [
+    ...rows,
+    { _id: "pm1", kind: "payment", date: "2026-12-13", serialNo: "VCH-0001", data: { partyId: "l1", paymentType: "payout", amount: 500, mode: "cash", note: "From Khata" } },
+  ];
+  const wagesSync = computeWages(withKhataPay);
+  assert.equal(wagesSync.byWorkType.pather[0].totalPaid, 2000); // 1500 wage-payment + 500 Khata payout
+  assert.equal(wagesSync.byWorkType.pather[0].netPayable, 2000);
+  assert.equal(wagesSync.byWorkType.pather[0].timeline.length, 3);
+
+  const l1Khata = partyLedger("l1", withKhataPay);
+  assert.equal(l1Khata.totalPayouts, 2000); // 1500 wage-payment + 500 Khata payout
+  assert.equal(l1Khata.payable, 2000);
 });

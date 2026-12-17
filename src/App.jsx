@@ -1023,7 +1023,20 @@ export default function App() {
           {/* 7. RASEED, PATHER, BHARAI & NIKASHI */}
           {tab === "raseed" && (() => {
             const byWt = summary?.wages?.byWorkType || { pather: [], bharai: [], nikashi: [], machine: [] };
-            const raseedPayRows = records.filter((r) => r.kind === "wage-payment").filter(matchesSearch);
+            const labourPartyIds = new Set(
+              parties
+                .filter((p) => ["labour", "contractor", "staff"].includes(p.data.partyType))
+                .map((p) => String(p._id))
+            );
+            const raseedPayRows = records
+              .filter(
+                (r) =>
+                  r.kind === "wage-payment" ||
+                  (r.kind === "payment" &&
+                    ["payout", "wage-payout"].includes(r.data.paymentType) &&
+                    (r.data.paymentType === "wage-payout" || labourPartyIds.has(String(r.data.partyId))))
+              )
+              .filter(matchesSearch);
             const activeSectionList = ["pather", "bharai", "nikashi"].includes(raseedFilter)
               ? byWt[raseedFilter] || []
               : [];
@@ -1294,11 +1307,11 @@ export default function App() {
                         {raseedPayRows.map((r) => (
                           <tr key={r._id} className={r.voided ? "void" : ""}>
                             <td>{r.date}</td>
-                            <td><b>{r.data.workerName}</b></td>
-                            <td><span className="badge badge-slate">{r.data.workType || "General"}</span></td>
+                            <td><b>{r.data.workerName || r.data.partyName || "—"}</b></td>
+                            <td><span className="badge badge-slate">{r.data.workType || (r.kind === "payment" ? "Khata / Voucher" : "General")}</span></td>
                             <td>{r.data.mode}</td>
                             <td className="num c-green"><b>{rupee(r.data.amount)}</b></td>
-                            <td>{r.data.note || "—"}</td>
+                            <td>{r.data.note || r.data.paidBy || "—"}</td>
                             <td>
                               {r.data.proof ? (
                                 <button className="btn btn-sm" onClick={() => setMediaPreview(r.data.proof)}>
@@ -1308,7 +1321,7 @@ export default function App() {
                             </td>
                             <td>
                               {!user.readOnly && (
-                                <button className="btn btn-sm" onClick={() => openEdit(r, "Labour Payment")}>
+                                <button className="btn btn-sm" onClick={() => openEdit(r, r.kind === "payment" ? "Voucher" : "Labour Payment")}>
                                   <Edit3 size={12} /> Edit
                                 </button>
                               )}
