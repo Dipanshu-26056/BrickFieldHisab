@@ -155,7 +155,7 @@ test("Tractor Khaata: Sale bhada credits tractor, payment debits balance & posts
 
   rep = computeReports(withPay, { openingCash: 10000 }, "2026-12-01", "2026-12-31");
   assert.equal(rep.pnl.tractorBhadaPaid, 700);
-  assert.equal(rep.pnl.totalExpenses, 700);
+  assert.equal(rep.pnl.totalExpenses, 0); // Tractor bhada payment reduces Cash/Bank & Tractor Khaata, NOT Kharcha
   assert.equal(rep.balanceSheet.assets.cashInHand, 9300);
   assert.equal(rep.balanceSheet.liabilities.unpaidTractorBhada, 500);
 
@@ -172,7 +172,9 @@ test("Tractor Khaata: Sale bhada credits tractor, payment debits balance & posts
   assert.equal(tk.tractors[0].totalDebited, 900);
   assert.equal(tk.tractors[0].payable, 600);
   rep = computeReports(edited, { openingCash: 10000 }, "2026-12-01", "2026-12-31");
-  assert.equal(rep.pnl.totalExpenses, 900);
+  assert.equal(rep.pnl.tractorBhadaPaid, 900);
+  assert.equal(rep.pnl.totalExpenses, 0);
+  assert.equal(rep.balanceSheet.assets.cashInHand, 9100);
 });
 
 test("Pather, Bharai, Nikashi labour accounts & wage-payment timeline sync", () => {

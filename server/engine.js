@@ -1707,7 +1707,7 @@ export function computeReports(rows, company = {}, from = "0000-00-00", to = "99
   const holderSpentExpenses = sum("holder-tx", (r) => (r.data.type === "spent" ? r.data.amount : 0));
   const tractorBhadaPaid = sum("tractor-payment", (r) => r.data.amount || 0);
   const totalExpenses = money(
-    paidExpenses + unpaidExpenses + holderSpentExpenses + tractorBhadaPaid
+    paidExpenses + unpaidExpenses + holderSpentExpenses
   );
 
   const raseedWages = sum("raseed", (r) => r.data.totalAmount || r.data.amount || 0);

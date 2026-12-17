@@ -355,14 +355,12 @@ export default function App() {
   const leads = liveRecords.filter((r) => r.kind === "lead").filter(matchesSearch);
   const reminders = liveRecords.filter((r) => r.kind === "reminder").filter(matchesSearch);
 
-  // Expenses includes direct expenses, holder-tx 'spent', paid tractor bhada, and majdoor/labour payments!
+  // Expenses includes direct expenses AND holder-tx 'spent' (payments to labour/tractor/holders only reduce Cash/Bank & their Khaata, not Kharcha)
   const expensesList = records
     .filter(
       (r) =>
         r.kind === "expense" ||
-        (r.kind === "holder-tx" && r.data.type === "spent") ||
-        r.kind === "tractor-payment" ||
-        r.kind === "wage-payment"
+        (r.kind === "holder-tx" && r.data.type === "spent")
     )
     .filter(matchesSearch);
 
@@ -2150,8 +2148,6 @@ function PeriodView({ t, company, records, ledgerByParty, user, onEdit, onPrint,
     (r) =>
       r.kind === "expense" ||
       (r.kind === "holder-tx" && r.data.type === "spent") ||
-      r.kind === "tractor-payment" ||
-      r.kind === "wage-payment" ||
       (r.kind === "jalai" && Number(r.data.cashExpense || 0) > 0)
   );
   const paymentRows = inRange.filter((r) => r.kind === "payment");
@@ -3097,8 +3093,6 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
       r.date <= to &&
       (r.kind === "expense" ||
         (r.kind === "holder-tx" && r.data.type === "spent") ||
-        r.kind === "tractor-payment" ||
-        r.kind === "wage-payment" ||
         (r.kind === "jalai" && Number(r.data.cashExpense || 0) > 0))
   );
 
@@ -3357,7 +3351,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
               <tbody>
                 <tr><td>Material / Coal Purchases</td><td className="num">{rupee(pnl.purchases)}</td></tr>
                 <tr><td>Wages (Raseed + Attendance + Manual)</td><td className="num">{rupee(pnl.totalWages)}</td></tr>
-                <tr><td>Operating Expenses (Incl. Holder & Tractor Bhada Paid)</td><td className="num">{rupee(pnl.totalExpenses)}</td></tr>
+                <tr><td>Operating Expenses (Incl. Holder Spent)</td><td className="num">{rupee(pnl.totalExpenses)}</td></tr>
                 <tr><td>Jalai & Hired Geda Costs</td><td className="num">{rupee((pnl.jalaiDirectCost || 0) + (pnl.gedaPayableCost || 0))}</td></tr>
                 <tr><td><b>Net Profit / (Loss)</b></td><td className={`num ${pnl.netProfit >= 0 ? "c-green" : "c-red"}`}><b>{rupee(pnl.netProfit)}</b></td></tr>
               </tbody>
