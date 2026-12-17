@@ -561,67 +561,130 @@ export default function App() {
             />
           )}
 
-          {/* 3. PARTY KHATA & LEDGER */}
-          {tab === "parties" && (
-            <>
-              <div className="page-head">
-                <div>
-                  <h1>{t.parties}</h1>
-                  <p>Live Dr/Cr khata synchronized across Sales, Purchases, Raseed, Geda & Payments</p>
+          {/* 3. KHATA & LEDGER */}
+          {tab === "parties" && (() => {
+            const visibleParties = parties
+              .filter((p) => partyFilter === "all" || p.data.partyType === partyFilter)
+              .filter(matchesSearch);
+
+            const linkedSalesBySupplier = {};
+            for (const s of liveRecords.filter((r) => r.kind === "sale")) {
+              const sid = s.data.supplierId ? String(s.data.supplierId) : "";
+              const sNameKey = String(s.data.supplierName || "").trim().toLowerCase();
+              const matchedParty = sid
+                ? parties.find((p) => String(p._id) === sid)
+                : sNameKey
+                ? parties.find((p) => p.data.name.trim().toLowerCase() === sNameKey)
+                : null;
+              if (!matchedParty) continue;
+              const pidKey = String(matchedParty._id);
+              const custLedger = ledgerByParty[String(s.data.partyId)];
+              const ch = custLedger?.charges?.filter((c) => String(c.source) === String(s._id)) || [];
+              const total = Number(s.data.total || 0);
+              const paid = ch.reduce((sum, c) => sum + Number(c.paid || 0), 0);
+              const remaining = Math.max(0, total - paid);
+              if (!linkedSalesBySupplier[pidKey]) {
+                linkedSalesBySupplier[pidKey] = { count: 0, total: 0, paid: 0, remaining: 0 };
+              }
+              linkedSalesBySupplier[pidKey].count += 1;
+              linkedSalesBySupplier[pidKey].total += total;
+              linkedSalesBySupplier[pidKey].paid += paid;
+              linkedSalesBySupplier[pidKey].remaining += remaining;
+            }
+
+            const showSupplierBanner = ["supplier", "dealer"].includes(partyFilter);
+            const aggLinked = visibleParties.reduce(
+              (acc, p) => {
+                const st = linkedSalesBySupplier[String(p._id)];
+                if (st) {
+                  acc.count += st.count;
+                  acc.total += st.total;
+                  acc.paid += st.paid;
+                  acc.remaining += st.remaining;
+                }
+                return acc;
+              },
+              { count: 0, total: 0, paid: 0, remaining: 0 }
+            );
+
+            return (
+              <>
+                <div className="page-head">
+                  <div>
+                    <h1>{t.parties}</h1>
+                    <p>Live Dr/Cr khata synchronized across Sales, Purchases, Raseed, Geda & Payments</p>
+                  </div>
+                  {!user.readOnly && (
+                    <button className="btn btn-primary" onClick={() => openCreate("party", "Add Party")}>
+                      <Plus size={15} /> Add Party
+                    </button>
+                  )}
                 </div>
-                {!user.readOnly && (
-                  <button className="btn btn-primary" onClick={() => openCreate("party", "Add Party")}>
-                    <Plus size={15} /> Add Party
-                  </button>
+
+                <div className="kpi-grid">
+                  <div className="kpi-card">
+                    <div className="kpi-top">Total Receivable (Dr)</div>
+                    <div className="kpi-val c-red">{rupee(summary?.totalReceivables)}</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-top">Total Payable (Cr)</div>
+                    <div className="kpi-val c-green">{rupee(summary?.totalPayables)}</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-top">Customer Advances Held</div>
+                    <div className="kpi-val c-indigo">{rupee(summary?.totalAdvances)}</div>
+                  </div>
+                </div>
+
+                <div className="subtabs">
+                  {["all", "customer", "dealer", "supplier", "labour", "contractor"].map((pt) => (
+                    <button
+                      key={pt}
+                      className={`subtab ${partyFilter === pt ? "active" : ""}`}
+                      onClick={() => setPartyFilter(pt)}
+                    >
+                      {pt.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+
+                {showSupplierBanner && (
+                  <div className="kpi-grid">
+                    <div className="kpi-card dark">
+                      <div className="kpi-top">
+                        {partyFilter === "supplier" ? "Suppliers'" : "Dealers'"} Linked Customer Sales ({aggLinked.count})
+                      </div>
+                      <div className="kpi-val" style={{ color: "#818cf8" }}>{rupee(aggLinked.total)}</div>
+                    </div>
+                    <div className="kpi-card">
+                      <div className="kpi-top">Customers Amount Paid</div>
+                      <div className="kpi-val c-green">{rupee(aggLinked.paid)}</div>
+                    </div>
+                    <div className="kpi-card">
+                      <div className="kpi-top">Customers Amount Remaining</div>
+                      <div className="kpi-val c-red">{rupee(aggLinked.remaining)}</div>
+                    </div>
+                  </div>
                 )}
-              </div>
 
-              <div className="kpi-grid">
-                <div className="kpi-card">
-                  <div className="kpi-top">Total Receivable (Dr)</div>
-                  <div className="kpi-val c-red">{rupee(summary?.totalReceivables)}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-top">Total Payable (Cr)</div>
-                  <div className="kpi-val c-green">{rupee(summary?.totalPayables)}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-top">Customer Advances Held</div>
-                  <div className="kpi-val c-indigo">{rupee(summary?.totalAdvances)}</div>
-                </div>
-              </div>
-
-              <div className="subtabs">
-                {["all", "customer", "dealer", "supplier", "labour", "contractor"].map((pt) => (
-                  <button
-                    key={pt}
-                    className={`subtab ${partyFilter === pt ? "active" : ""}`}
-                    onClick={() => setPartyFilter(pt)}
-                  >
-                    {pt.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Party Name</th>
-                      <th>Type</th>
-                      <th>Phone</th>
-                      <th className="num">Sales / Purchases</th>
-                      <th className="num">Advance</th>
-                      <th className="num">Live Balance</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parties
-                      .filter((p) => partyFilter === "all" || p.data.partyType === partyFilter)
-                      .filter(matchesSearch)
-                      .map((p) => {
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Party Name</th>
+                        <th>Type</th>
+                        <th>Phone</th>
+                        <th className="num">Sales / Purchases</th>
+                        {showSupplierBanner && <th className="num">Cust. Paid / Remaining</th>}
+                        <th className="num">Advance</th>
+                        <th className="num">Live Balance</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleParties.map((p) => {
                         const l = ledgerByParty[String(p._id)] || {};
+                        const ls = linkedSalesBySupplier[String(p._id)] || { count: 0, paid: 0, remaining: 0 };
                         return (
                           <tr key={p._id}>
                             <td>
@@ -634,6 +697,12 @@ export default function App() {
                             <td className="num">
                               {rupee(l.totalSales)} / {rupee(l.totalPurchases)}
                             </td>
+                            {showSupplierBanner && (
+                              <td className="num">
+                                <span className="c-green">{rupee(ls.paid)}</span> /{" "}
+                                <span className="c-red">{rupee(ls.remaining)}</span>
+                              </td>
+                            )}
                             <td className="num">{rupee(l.advance)}</td>
                             <td className="num">
                               <span
@@ -664,14 +733,15 @@ export default function App() {
                           </tr>
                         );
                       })}
-                    {!parties.length && (
-                      <tr><td colSpan={7} className="empty">{t.noData}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+                      {!visibleParties.length && (
+                        <tr><td colSpan={showSupplierBanner ? 8 : 7} className="empty">{t.noData}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
 
           {/* 4. SALES */}
           {tab === "sales" && (() => {
@@ -1932,9 +2002,11 @@ export default function App() {
         <PartyLedgerDrawer
           party={activeParty}
           records={records}
+          ledgerByParty={ledgerByParty}
           onClose={() => setActiveParty(null)}
           onEditRecord={(rec) => openEdit(rec)}
           onQuickAction={(kind, title, prefill) => openCreate(kind, title, prefill)}
+          onSelectParty={(p) => setActiveParty(p)}
         />
       )}
 

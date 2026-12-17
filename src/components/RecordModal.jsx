@@ -472,7 +472,7 @@ export default function RecordModal({
   const labourParties = parties.filter((p) =>
     ["labour", "contractor", "staff"].includes(p.data.partyType)
   );
-  const supplierParties = parties.filter((p) => p.data.partyType === "supplier");
+  const supplierParties = parties.filter((p) => ["supplier", "dealer"].includes(p.data.partyType));
   const allLabourNames = [
     ...new Set([
       ...labourParties.map((p) => p.data.name),

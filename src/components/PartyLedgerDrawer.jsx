@@ -5,14 +5,22 @@ import { api, exportCsv, rupee } from "../api.js";
 export default function PartyLedgerDrawer({
   party,
   records,
+  ledgerByParty,
   onClose,
   onEditRecord,
   onQuickAction,
+  onSelectParty,
 }) {
   const [ledger, setLedger] = useState(null);
-  const [tab, setTab] = useState("timeline");
+  const [tab, setTab] = useState(
+    ["supplier", "dealer"].includes(party?.data?.partyType) ? "supplier-sales" : "timeline"
+  );
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+
+  useEffect(() => {
+    setTab(["supplier", "dealer"].includes(party?.data?.partyType) ? "supplier-sales" : "timeline");
+  }, [party?._id, party?.data?.partyType]);
 
   useEffect(() => {
     if (!party?._id) return;
@@ -26,6 +34,33 @@ export default function PartyLedgerDrawer({
     if (to && row.date > to) return false;
     return true;
   });
+
+  const liveParties = (records || []).filter((r) => !r.voided && r.kind === "party");
+  const linkedCustomerSales = (records || [])
+    .filter((r) => {
+      if (r.voided || r.kind !== "sale") return false;
+      if (String(r.data.supplierId || "") === String(party._id)) return true;
+      return (
+        !r.data.supplierId &&
+        String(r.data.supplierName || "").trim().toLowerCase() ===
+          String(party.data.name || "").trim().toLowerCase()
+      );
+    })
+    .map((s) => {
+      const custLedger = ledgerByParty?.[String(s.data.partyId)];
+      const ch = custLedger?.charges?.filter((c) => String(c.source) === String(s._id)) || [];
+      const total = Number(s.data.total || 0);
+      const paid = ch.reduce((sum, c) => sum + Number(c.paid || 0), 0);
+      const remaining = Math.max(0, total - paid);
+      const customerParty = liveParties.find((p) => String(p._id) === String(s.data.partyId));
+      return { sale: s, total, paid, remaining, customerParty };
+    });
+
+  const linkedSalesTotal = linkedCustomerSales.reduce((s, x) => s + x.total, 0);
+  const linkedSalesPaid = linkedCustomerSales.reduce((s, x) => s + x.paid, 0);
+  const linkedSalesRemaining = linkedCustomerSales.reduce((s, x) => s + x.remaining, 0);
+  const showSupplierSalesTab =
+    ["supplier", "dealer"].includes(party.data.partyType) || linkedCustomerSales.length > 0;
 
   const sendWhatsApp = () => {
     const phone = String(party.data.phone || "").replace(/\D/g, "");
@@ -134,6 +169,14 @@ export default function PartyLedgerDrawer({
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
               <div className="subtabs" style={{ margin: 0 }}>
+                {showSupplierSalesTab && (
+                  <button
+                    className={`subtab ${tab === "supplier-sales" ? "active" : ""}`}
+                    onClick={() => setTab("supplier-sales")}
+                  >
+                    Customer Sales ({linkedCustomerSales.length})
+                  </button>
+                )}
                 <button className={`subtab ${tab === "timeline" ? "active" : ""}`} onClick={() => setTab("timeline")}>
                   Dr / Cr Statement ({filteredTimeline.length})
                 </button>
@@ -167,6 +210,99 @@ export default function PartyLedgerDrawer({
                 </button>
               </div>
             </div>
+
+            {tab === "supplier-sales" && (
+              <>
+                <div className="kpi-grid" style={{ marginBottom: 12 }}>
+                  <div className="kpi-card">
+                    <div className="kpi-top">Customers Sales Total ({linkedCustomerSales.length})</div>
+                    <div className="kpi-val c-indigo">{rupee(linkedSalesTotal)}</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-top">Customers Paid</div>
+                    <div className="kpi-val c-green">{rupee(linkedSalesPaid)}</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-top">Customers Remaining</div>
+                    <div className="kpi-val c-red">{rupee(linkedSalesRemaining)}</div>
+                  </div>
+                </div>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Bill No</th>
+                        <th>Customer Sold To</th>
+                        <th>Item & Qty</th>
+                        <th className="num">Total</th>
+                        <th className="num">Paid</th>
+                        <th className="num">Remaining</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {linkedCustomerSales.length ? (
+                        linkedCustomerSales.map(({ sale, total, paid, remaining, customerParty }) => {
+                          const st = remaining <= 0 ? "Paid" : paid > 0 ? "Partial" : "Unpaid";
+                          return (
+                            <tr
+                              key={sale._id}
+                              style={{ cursor: customerParty && onSelectParty ? "pointer" : "default" }}
+                              onClick={() => {
+                                if (customerParty && onSelectParty) onSelectParty(customerParty);
+                              }}
+                            >
+                              <td>{sale.date}</td>
+                              <td><span className="badge badge-indigo">{sale.serialNo || "—"}</span></td>
+                              <td>
+                                <b style={{ color: "#4f46e5" }}>{sale.data.partyName || "—"}</b>
+                              </td>
+                              <td>
+                                {sale.data.itemName || sale.data.brickType} · {Number(sale.data.quantity || 0).toLocaleString("en-IN")}
+                              </td>
+                              <td className="num">{rupee(total)}</td>
+                              <td className="num c-green">{rupee(paid)}</td>
+                              <td className="num c-red"><b>{rupee(remaining)}</b></td>
+                              <td>
+                                <span className={`badge ${st === "Paid" ? "badge-green" : st === "Partial" ? "badge-amber" : "badge-red"}`}>
+                                  {st}
+                                </span>
+                              </td>
+                              <td onClick={(e) => e.stopPropagation()}>
+                                <div style={{ display: "flex", gap: 5 }}>
+                                  {customerParty && onSelectParty && (
+                                    <button
+                                      className="btn btn-sm btn-primary"
+                                      onClick={() => onSelectParty(customerParty)}
+                                    >
+                                      Customer Khata
+                                    </button>
+                                  )}
+                                  <button
+                                    className="btn btn-sm"
+                                    onClick={() => onEditRecord(sale)}
+                                  >
+                                    <Edit3 size={12} /> Edit Sale
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      ) : (
+                        <tr>
+                          <td colSpan={9} className="empty">
+                            No customer sales linked to {party.data.name} yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
             {tab === "timeline" && (
               <>
