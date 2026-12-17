@@ -42,6 +42,7 @@ export function enrichRecords(rows, lookups = buildLookups(rows)) {
   return rows.map((r) => {
     const d = { ...(r.data || {}) };
     if (d.partyId) d.partyName = resolveName(lookups.parties, d.partyId, d.partyName);
+    if (d.supplierId) d.supplierName = resolveName(lookups.parties, d.supplierId, d.supplierName);
     if (d.itemId) d.itemName = resolveName(lookups.items, d.itemId, d.itemName);
     if (d.fuelItemId) d.fuelItemName = resolveName(lookups.items, d.fuelItemId, d.fuelItemName);
     if (d.godownId) d.godownName = resolveName(lookups.godowns, d.godownId, d.godownName);
@@ -866,8 +867,13 @@ export function computeStock(rows, asOf = "9999-12-31") {
     }
 
     if (r.kind === "raseed" && d.itemId) {
-      const qty = Number(d.quantity || 0);
-      if (d.workType === "bharai" || d.workType === "nikashi") {
+      const qty =
+        d.stockQuantity != null && d.stockQuantity !== ""
+          ? Number(d.stockQuantity)
+          : ["per-line", "manual"].includes(d.wageBasis)
+          ? 0
+          : Number(d.quantity || 0);
+      if (qty > 0 && (d.workType === "bharai" || d.workType === "nikashi")) {
         if (d.sourceGodownId) {
           addQty(d.itemId, d.sourceGodownId, -qty, {
             date: r.date,
@@ -882,7 +888,7 @@ export function computeStock(rows, asOf = "9999-12-31") {
           recordId: String(r._id),
           recordKind: "raseed",
         });
-      } else {
+      } else if (qty > 0) {
         addQty(d.itemId, d.targetGodownId || d.godownId || godowns[0]?._id, qty, {
           date: r.date,
           source: `Raseed ${d.workType || "pather"}`,
@@ -1078,11 +1084,24 @@ export function computeWages(rows) {
       const name = d.partyName || d.workerName;
       const w = ensureWorker(name, d.workerId);
       if (w) {
+        if (d.partyId && !w.partyId) w.partyId = String(d.partyId);
+        const basisLbl =
+          d.wageBasis === "per-line"
+            ? `${d.quantity || 0} lines @ ₹${d.rate || 0}/line`
+            : d.wageBasis === "manual"
+            ? `${d.customBasis || "Manual"} (${d.quantity || 1} × ₹${d.rate || 0})`
+            : `${Number(d.quantity || 0).toLocaleString("en-IN")} bricks @ ₹${d.rate || 0}/1000`;
         w.accruals.push({
           recordId: String(r._id),
           recordKind: "raseed",
+          serialNo: r.serialNo || "",
+          workType: d.workType || "pather",
+          wageBasis: d.wageBasis || "per-1000",
+          quantity: Number(d.quantity || 0),
+          rate: Number(d.rate || 0),
           date: r.date,
-          label: `Raseed ${d.workType || "pather"} (${d.quantity || 0})`,
+          createdAt: r.createdAt || "",
+          label: `Raseed ${(d.workType || "pather").toUpperCase()}: ${basisLbl}${d.note ? " · " + d.note : ""}`,
           owed: money(d.totalAmount || d.amount),
           paid: 0,
         });
@@ -1094,15 +1113,60 @@ export function computeWages(rows) {
       if (!w) continue;
       w.payments.push({
         recordId: String(r._id),
+        recordKind: "wage-payment",
+        serialNo: r.serialNo || "",
+        workType: d.workType || "",
         date: r.date,
+        createdAt: r.createdAt || "",
         amount: money(d.amount || 0),
         mode: d.mode || "cash",
+        note: d.note || "",
+        proof: d.proof || "",
       });
     }
   }
 
   const summaries = [];
   const wageEntryStatus = {};
+  const byWorkType = { pather: [], bharai: [], nikashi: [], machine: [] };
+
+  const buildTimeline = (accruals, payments) => {
+    const events = [
+      ...accruals.map((a) => ({
+        recordId: a.recordId,
+        recordKind: a.recordKind,
+        serialNo: a.serialNo || "",
+        date: a.date,
+        createdAt: a.createdAt || "",
+        particulars: a.label,
+        cr: a.owed,
+        dr: 0,
+        mode: "",
+      })),
+      ...payments.map((p) => ({
+        recordId: p.recordId,
+        recordKind: "wage-payment",
+        serialNo: p.serialNo || "",
+        date: p.date,
+        createdAt: p.createdAt || "",
+        particulars: `Paid (${p.mode || "cash"})${p.workType ? " · " + p.workType : ""}${p.note ? " · " + p.note : ""}`,
+        cr: 0,
+        dr: p.amount,
+        mode: p.mode || "cash",
+        proof: p.proof || "",
+      })),
+    ].sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt).localeCompare(String(b.createdAt)));
+
+    let running = 0;
+    return events.map((ev) => {
+      running = money(running + Number(ev.cr || 0) - Number(ev.dr || 0));
+      return {
+        ...ev,
+        runningBalance: running,
+        runningType: running > 0 ? "cr" : running < 0 ? "dr" : "settled",
+      };
+    });
+  };
 
   for (const w of workerMap.values()) {
     w.accruals.sort((a, b) => a.date.localeCompare(b.date));
@@ -1131,16 +1195,63 @@ export function computeWages(rows) {
       role: w.role,
       wageType: w.wageType,
       defaultRate: w.defaultRate,
+      partyId: w.partyId,
       attendanceCount: w.attendanceCount,
       totalEarned,
       totalPaid,
       netPayable,
       accruals: w.accruals,
+      payments: w.payments,
+      timeline: buildTimeline(w.accruals, w.payments),
     });
+
+    // Build per-workType (pather, bharai, nikashi, machine) labour ledgers
+    const generalPayments = w.payments.filter((p) => !p.workType || !byWorkType[p.workType]);
+    let generalPool = money(generalPayments.reduce((s, p) => s + p.amount, 0));
+
+    for (const wt of ["pather", "bharai", "nikashi", "machine"]) {
+      const wtAccruals = w.accruals.filter((a) => a.recordKind === "raseed" && a.workType === wt);
+      const wtDirectPayments = w.payments.filter((p) => p.workType === wt);
+      if (!wtAccruals.length && !wtDirectPayments.length) continue;
+
+      const earned = money(wtAccruals.reduce((s, a) => s + a.owed, 0));
+      const directPaid = money(wtDirectPayments.reduce((s, p) => s + p.amount, 0));
+      const needFromGeneral = Math.max(0, money(earned - directPaid));
+      const appliedGeneral = Math.min(generalPool, needFromGeneral);
+      generalPool = money(generalPool - appliedGeneral);
+
+      const paid = money(directPaid + appliedGeneral);
+      const due = money(earned - paid);
+      const wtPayments = [
+        ...wtDirectPayments,
+        ...(appliedGeneral > 0 ? generalPayments : []),
+      ];
+
+      byWorkType[wt].push({
+        workType: wt,
+        workerId: w.workerId,
+        partyId: w.partyId,
+        workerName: w.workerName,
+        totalQty: wtAccruals.reduce((s, a) => s + Number(a.quantity || 0), 0),
+        entriesCount: wtAccruals.length,
+        paymentsCount: wtPayments.length,
+        totalEarned: earned,
+        totalPaid: paid,
+        netPayable: due,
+        accruals: wtAccruals,
+        payments: wtPayments,
+        timeline: buildTimeline(wtAccruals, wtPayments),
+      });
+    }
+  }
+
+  for (const wt of Object.keys(byWorkType)) {
+    byWorkType[wt].sort((a, b) => b.netPayable - a.netPayable || a.workerName.localeCompare(b.workerName));
   }
 
   return {
     workers: summaries.sort((a, b) => b.netPayable - a.netPayable),
+    byWorkType,
     wageEntryStatus,
     totalUnpaidWages: money(
       summaries.reduce((s, w) => s + Math.max(0, w.netPayable), 0)
@@ -1522,6 +1633,7 @@ export function computeReports(rows, company = {}, from = "0000-00-00", to = "99
   const raseedWages = sum("raseed", (r) => r.data.totalAmount || r.data.amount || 0);
   const manualWages = sum("wage", (r) => r.data.rate || 0);
   const attendanceWages = sum("attendance", (r) => r.data.earnedAmount || 0);
+  const wagesPaid = sum("wage-payment", (r) => r.data.amount || 0);
   const totalWages = money(raseedWages + manualWages + attendanceWages);
 
   const jalaiDirectCost = sum("jalai", (r) => r.data.cashExpense || 0);
@@ -1580,6 +1692,7 @@ export function computeReports(rows, company = {}, from = "0000-00-00", to = "99
       purchases,
       totalWages,
       raseedWages,
+      wagesPaid,
       manualAndAttendanceWages: money(manualWages + attendanceWages),
       totalExpenses,
       holderSpentExpenses,

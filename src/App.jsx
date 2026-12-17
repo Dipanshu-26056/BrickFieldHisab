@@ -39,6 +39,7 @@ import PartyLedgerDrawer from "./components/PartyLedgerDrawer.jsx";
 import PrintBillModal from "./components/PrintBillModal.jsx";
 import KpiDetailModal from "./components/KpiDetailModal.jsx";
 import TractorKhaataDrawer from "./components/TractorKhaataDrawer.jsx";
+import LabourLedgerDrawer from "./components/LabourLedgerDrawer.jsx";
 
 const NAV_GROUPS = [
   {
@@ -94,6 +95,7 @@ export default function App() {
   const [kpiModal, setKpiModal] = useState(null);
   const [activeParty, setActiveParty] = useState(null);
   const [activeTractor, setActiveTractor] = useState(null);
+  const [activeLabour, setActiveLabour] = useState(null);
   const [printBill, setPrintBill] = useState(null);
   const [mediaPreview, setMediaPreview] = useState("");
 
@@ -105,9 +107,9 @@ export default function App() {
   const [expFrom, setExpFrom] = useState("");
   const [expTo, setExpTo] = useState("");
   const [daybookModeFilter, setDaybookModeFilter] = useState("all");
-  const [raseedFilter, setRaseedFilter] = useState("all");
+  const [raseedFilter, setRaseedFilter] = useState("pather");
   const [tractorTab, setTractorTab] = useState("khaata");
-  const [wageTab, setWageTab] = useState("attendance");
+  const [wageTab, setWageTab] = useState("wages");
   const [stockTab, setStockTab] = useState("matrix");
   const [reportTab, setReportTab] = useState("pnl");
   const [crmTab, setCrmTab] = useState("leads");
@@ -353,13 +355,14 @@ export default function App() {
   const leads = liveRecords.filter((r) => r.kind === "lead").filter(matchesSearch);
   const reminders = liveRecords.filter((r) => r.kind === "reminder").filter(matchesSearch);
 
-  // Expenses includes direct expenses, holder-tx 'spent', and paid tractor bhada ('tractor-payment')!
+  // Expenses includes direct expenses, holder-tx 'spent', paid tractor bhada, and majdoor/labour payments!
   const expensesList = records
     .filter(
       (r) =>
         r.kind === "expense" ||
         (r.kind === "holder-tx" && r.data.type === "spent") ||
-        r.kind === "tractor-payment"
+        r.kind === "tractor-payment" ||
+        r.kind === "wage-payment"
     )
     .filter(matchesSearch);
 
@@ -781,6 +784,9 @@ export default function App() {
                               <td>
                                 {r.data.itemName || r.data.brickType} · {num(r.data.quantity)} @ {rupee(r.data.rate)}
                                 {Number(r.data.deliveryCharge || 0) > 0 ? ` (+${rupee(r.data.deliveryCharge)} rent)` : ""}
+                                {r.data.supplierName ? (
+                                  <div style={{ fontSize: 11, color: "#64748b" }}>Supplier: {r.data.supplierName}</div>
+                                ) : null}
                               </td>
                               <td>{r.data.tractorName || "—"}</td>
                               <td className="num">{rupee(total)}</td>
@@ -944,87 +950,294 @@ export default function App() {
             </>
           )}
 
-          {/* 7. RASEED, PATHER, BHARAI & MACHINE */}
-          {tab === "raseed" && (
-            <>
-              <div className="page-head">
-                <div>
-                  <h1>{t.raseed}</h1>
-                  <p>Pather, Kachi Bhari, Brick Machine & Nikashi — updates Labour Khata & Stock automatically</p>
+          {/* 7. RASEED, PATHER, BHARAI & NIKASHI */}
+          {tab === "raseed" && (() => {
+            const byWt = summary?.wages?.byWorkType || { pather: [], bharai: [], nikashi: [], machine: [] };
+            const raseedPayRows = records.filter((r) => r.kind === "wage-payment").filter(matchesSearch);
+            const activeSectionList = ["pather", "bharai", "nikashi"].includes(raseedFilter)
+              ? byWt[raseedFilter] || []
+              : [];
+            const secTitle =
+              raseedFilter === "pather"
+                ? "Pather"
+                : raseedFilter === "bharai"
+                ? "Bharai"
+                : raseedFilter === "nikashi"
+                ? "Nikashi"
+                : "Raseed";
+            return (
+              <>
+                <div className="page-head">
+                  <div>
+                    <h1>{t.raseed}</h1>
+                    <p>Separate Pather (bricks), Bharai (lines) & Nikashi (lines) labour accounts with Pay & Edit</p>
+                  </div>
+                  {!user.readOnly && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        className="btn btn-primary"
+                        onClick={() =>
+                          openCreate("raseed", `Add ${secTitle} Entry`, {
+                            workType: ["pather", "bharai", "nikashi"].includes(raseedFilter) ? raseedFilter : "pather",
+                            wageBasis: ["bharai", "nikashi"].includes(raseedFilter) ? "per-line" : "per-1000",
+                          })
+                        }
+                      >
+                        <Plus size={15} /> Add {secTitle}
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          openCreate("wage-payment", `Pay ${secTitle} Labour`, {
+                            workType: ["pather", "bharai", "nikashi"].includes(raseedFilter) ? raseedFilter : "",
+                          })
+                        }
+                      >
+                        <Plus size={15} /> Pay Labour
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {!user.readOnly && (
-                  <button className="btn btn-primary" onClick={() => openCreate("raseed", "New Raseed Entry")}>
-                    <Plus size={15} /> Add Raseed
-                  </button>
+
+                <div className="subtabs">
+                  {[
+                    ["pather", `PATHER (${(byWt.pather || []).length})`],
+                    ["bharai", `BHARAI (${(byWt.bharai || []).length})`],
+                    ["nikashi", `NIKASHI (${(byWt.nikashi || []).length})`],
+                    ["all", `ALL ENTRIES (${raseeds.length})`],
+                    ["payments", `PAYMENTS (${raseedPayRows.length})`],
+                  ].map(([wt, lbl]) => (
+                    <button
+                      key={wt}
+                      className={`subtab ${raseedFilter === wt ? "active" : ""}`}
+                      onClick={() => setRaseedFilter(wt)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {["pather", "bharai", "nikashi"].includes(raseedFilter) && (
+                  <>
+                    <div className="kpi-grid">
+                      <div className="kpi-card">
+                        <div className="kpi-top">{secTitle} Total {raseedFilter === "pather" ? "Bricks" : "Lines / Qty"}</div>
+                        <div className="kpi-val c-indigo">
+                          {num(activeSectionList.reduce((s, l) => s + Number(l.totalQty || 0), 0))}
+                        </div>
+                      </div>
+                      <div className="kpi-card">
+                        <div className="kpi-top">Total Earned</div>
+                        <div className="kpi-val">{rupee(activeSectionList.reduce((s, l) => s + Number(l.totalEarned || 0), 0))}</div>
+                      </div>
+                      <div className="kpi-card">
+                        <div className="kpi-top">Total Paid</div>
+                        <div className="kpi-val c-green">{rupee(activeSectionList.reduce((s, l) => s + Number(l.totalPaid || 0), 0))}</div>
+                      </div>
+                      <div className="kpi-card dark">
+                        <div className="kpi-top">Remaining Due</div>
+                        <div className="kpi-val" style={{ color: "#fbbf24" }}>
+                          {rupee(activeSectionList.reduce((s, l) => s + Math.max(0, Number(l.netPayable || 0)), 0))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{secTitle} Labour</th>
+                            <th className="num">{raseedFilter === "pather" ? "Bricks Made" : "Lines / Qty"}</th>
+                            <th className="num">Entries</th>
+                            <th className="num">Total Earned</th>
+                            <th className="num">Paid</th>
+                            <th className="num">Remaining</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeSectionList
+                            .filter((l) => !search.trim() || l.workerName.toLowerCase().includes(search.trim().toLowerCase()))
+                            .map((l) => {
+                              const pDoc = l.partyId ? parties.find((p) => String(p._id) === String(l.partyId)) : null;
+                              return (
+                                <tr key={`${raseedFilter}-${l.workerName}`}>
+                                  <td>
+                                    <b
+                                      style={{ color: "#4f46e5", cursor: "pointer" }}
+                                      onClick={() =>
+                                        setActiveLabour({
+                                          workerName: l.workerName,
+                                          workType: raseedFilter,
+                                          sectionLabel: secTitle,
+                                        })
+                                      }
+                                    >
+                                      {l.workerName}
+                                    </b>
+                                  </td>
+                                  <td className="num">{num(l.totalQty)}</td>
+                                  <td className="num">{l.entriesCount}</td>
+                                  <td className="num">{rupee(l.totalEarned)}</td>
+                                  <td className="num c-green">{rupee(l.totalPaid)}</td>
+                                  <td className="num c-red"><b>{rupee(l.netPayable)}</b></td>
+                                  <td>
+                                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                                      <button
+                                        className="btn btn-sm btn-primary"
+                                        onClick={() =>
+                                          setActiveLabour({
+                                            workerName: l.workerName,
+                                            workType: raseedFilter,
+                                            sectionLabel: secTitle,
+                                          })
+                                        }
+                                      >
+                                        Open Ledger
+                                      </button>
+                                      {!user.readOnly && (
+                                        <>
+                                          <button
+                                            className="btn btn-sm"
+                                            onClick={() =>
+                                              openCreate("wage-payment", `Pay ${secTitle} Labour`, {
+                                                workerName: l.workerName,
+                                                workerId: l.workerId || "",
+                                                workType: raseedFilter,
+                                                amount: l.netPayable > 0 ? l.netPayable : "",
+                                              })
+                                            }
+                                          >
+                                            Pay
+                                          </button>
+                                          {pDoc && (
+                                            <button className="btn btn-sm" onClick={() => openEdit(pDoc, "Labour")}>
+                                              <Edit3 size={12} />
+                                            </button>
+                                          )}
+                                        </>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          {!activeSectionList.length && (
+                            <tr><td colSpan={7} className="empty">No {secTitle} labours yet — click "+ Add {secTitle}" to record work!</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
-              </div>
 
-              <div className="subtabs">
-                {["all", "pather", "bharai", "machine", "nikashi"].map((wt) => (
-                  <button
-                    key={wt}
-                    className={`subtab ${raseedFilter === wt ? "active" : ""}`}
-                    onClick={() => setRaseedFilter(wt)}
-                  >
-                    {wt.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Raseed No</th>
-                      <th>Work Type</th>
-                      <th>Labour / Jamadar</th>
-                      <th>Item & Godown</th>
-                      <th className="num">Quantity</th>
-                      <th className="num">Rate/1000</th>
-                      <th className="num">Wages Earned</th>
-                      <th>Proof</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {raseeds
-                      .filter((r) => raseedFilter === "all" || r.data.workType === raseedFilter)
-                      .map((r) => (
-                        <tr key={r._id} className={r.voided ? "void" : ""}>
-                          <td>{r.date}</td>
-                          <td><span className="badge badge-indigo">{r.serialNo || "—"}</span></td>
-                          <td><span className="badge badge-slate">{r.data.workType}</span></td>
-                          <td><b>{r.data.partyName || "—"}</b></td>
-                          <td>
-                            {r.data.itemName || "Bricks"} → {r.data.targetGodownName || r.data.godownName || "Yard"}
-                          </td>
-                          <td className="num">{num(r.data.quantity)}</td>
-                          <td className="num">{rupee(r.data.rate)}</td>
-                          <td className="num c-indigo">{rupee(r.data.totalAmount)}</td>
-                          <td>
-                            {r.data.proof ? (
-                              <button className="btn btn-sm" onClick={() => setMediaPreview(r.data.proof)}>
-                                <Eye size={12} />
-                              </button>
-                            ) : "—"}
-                          </td>
-                          <td>
-                            <div style={{ display: "flex", gap: 5 }}>
-                              <button className="btn btn-sm" onClick={() => setPrintBill(r)}><Printer size={12} /></button>
-                              {!user.readOnly && (
-                                <button className="btn btn-sm" onClick={() => openEdit(r, "Raseed")}><Edit3 size={12} /></button>
-                              )}
-                            </div>
-                          </td>
+                {raseedFilter === "all" && (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Raseed No</th>
+                          <th>Section</th>
+                          <th>Labour Name</th>
+                          <th>Basis</th>
+                          <th className="num">Qty / Lines</th>
+                          <th className="num">Rate</th>
+                          <th className="num">Wages Earned</th>
+                          <th>Proof</th>
+                          <th>Actions</th>
                         </tr>
-                      ))}
-                    {!raseeds.length && <tr><td colSpan={10} className="empty">{t.noData}</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+                      </thead>
+                      <tbody>
+                        {raseeds.map((r) => (
+                          <tr key={r._id} className={r.voided ? "void" : ""}>
+                            <td>{r.date}</td>
+                            <td><span className="badge badge-indigo">{r.serialNo || "—"}</span></td>
+                            <td><span className="badge badge-slate">{r.data.workType}</span></td>
+                            <td><b>{r.data.partyName || "—"}</b></td>
+                            <td>
+                              <span className="badge badge-slate">
+                                {r.data.wageBasis === "per-line"
+                                  ? "Per Line"
+                                  : r.data.wageBasis === "manual"
+                                  ? r.data.customBasis || "Manual"
+                                  : "Per 1,000"}
+                              </span>
+                            </td>
+                            <td className="num">{num(r.data.quantity)}</td>
+                            <td className="num">{rupee(r.data.rate)}</td>
+                            <td className="num c-indigo">{rupee(r.data.totalAmount)}</td>
+                            <td>
+                              {r.data.proof ? (
+                                <button className="btn btn-sm" onClick={() => setMediaPreview(r.data.proof)}>
+                                  <Eye size={12} />
+                                </button>
+                              ) : "—"}
+                            </td>
+                            <td>
+                              <div style={{ display: "flex", gap: 5 }}>
+                                <button className="btn btn-sm" onClick={() => setPrintBill(r)}><Printer size={12} /></button>
+                                {!user.readOnly && (
+                                  <button className="btn btn-sm" onClick={() => openEdit(r, "Raseed")}><Edit3 size={12} /></button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                        {!raseeds.length && <tr><td colSpan={10} className="empty">{t.noData}</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {raseedFilter === "payments" && (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Labour Name</th>
+                          <th>Section</th>
+                          <th>Mode</th>
+                          <th className="num">Amount Paid</th>
+                          <th>Note</th>
+                          <th>Proof</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {raseedPayRows.map((r) => (
+                          <tr key={r._id} className={r.voided ? "void" : ""}>
+                            <td>{r.date}</td>
+                            <td><b>{r.data.workerName}</b></td>
+                            <td><span className="badge badge-slate">{r.data.workType || "General"}</span></td>
+                            <td>{r.data.mode}</td>
+                            <td className="num c-green"><b>{rupee(r.data.amount)}</b></td>
+                            <td>{r.data.note || "—"}</td>
+                            <td>
+                              {r.data.proof ? (
+                                <button className="btn btn-sm" onClick={() => setMediaPreview(r.data.proof)}>
+                                  <Eye size={12} />
+                                </button>
+                              ) : "—"}
+                            </td>
+                            <td>
+                              {!user.readOnly && (
+                                <button className="btn btn-sm" onClick={() => openEdit(r, "Labour Payment")}>
+                                  <Edit3 size={12} /> Edit
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {!raseedPayRows.length && <tr><td colSpan={8} className="empty">{t.noData}</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* 8. JALAI REGISTER */}
           {tab === "jalai" && (
@@ -1373,7 +1586,7 @@ export default function App() {
             );
           })()}
 
-          {/* 11. WAGES, ATTENDANCE & HOLDERS */}
+          {/* 11. MAJDOORI & HOLDERS */}
           {tab === "wages" && (
             <WagesAndHoldersView
               t={t}
@@ -1381,12 +1594,11 @@ export default function App() {
               summary={summary}
               records={records}
               workers={workers}
-              selectedDate={selectedDate}
               wageTab={wageTab}
               setWageTab={setWageTab}
               onCreate={openCreate}
               onEdit={openEdit}
-              onSaved={loadWorkspace}
+              onOpenLabour={(info) => setActiveLabour(info)}
             />
           )}
 
@@ -1470,22 +1682,25 @@ export default function App() {
                       {filteredExps.map((r) => {
                         const isHolder = r.kind === "holder-tx";
                         const isTractorPay = r.kind === "tractor-payment";
+                        const isWagePay = r.kind === "wage-payment";
                         return (
                           <tr key={r._id} className={r.voided ? "void" : ""}>
                             <td>{r.date}</td>
-                            <td><b>{isTractorPay ? "Tractor Bhada" : r.data.category || "Misc"}</b></td>
+                            <td><b>{isTractorPay ? "Tractor Bhada" : isWagePay ? "Majdoori / Labour" : r.data.category || "Misc"}</b></td>
                             <td>
                               {isHolder ? (
                                 <span className="badge badge-indigo">Via Holder: {r.data.personName}</span>
                               ) : isTractorPay ? (
                                 <span className="badge badge-amber">Tractor: {r.data.tractorName}{r.data.paidTo ? ` (${r.data.paidTo})` : ""}</span>
+                              ) : isWagePay ? (
+                                <span className="badge badge-indigo">Labour: {r.data.workerName}{r.data.workType ? ` (${r.data.workType})` : ""}</span>
                               ) : (
                                 r.data.paidTo || r.data.partyName || "—"
                               )}
                             </td>
                             <td>
                               <span className={`badge ${r.data.status === "unpaid" ? "badge-red" : "badge-green"}`}>
-                                {isHolder ? "Paid (Holder)" : isTractorPay ? "Paid (Bhada)" : r.data.status}
+                                {isHolder ? "Paid (Holder)" : isTractorPay ? "Paid (Bhada)" : isWagePay ? "Paid (Majdoor)" : r.data.status}
                               </span>
                             </td>
                             <td>{r.data.mode}</td>
@@ -1500,7 +1715,7 @@ export default function App() {
                             </td>
                             <td>
                               {!user.readOnly && (
-                                <button className="btn btn-sm" onClick={() => openEdit(r, isHolder ? "Holder Expense" : isTractorPay ? "Tractor Bhada Payment" : "Expense")}>
+                                <button className="btn btn-sm" onClick={() => openEdit(r, isHolder ? "Holder Expense" : isTractorPay ? "Tractor Bhada Payment" : isWagePay ? "Labour Payment" : "Expense")}>
                                   <Edit3 size={12} /> Edit
                                 </button>
                               )}
@@ -1741,6 +1956,27 @@ export default function App() {
         ) : null;
       })()}
 
+      {activeLabour && (() => {
+        const wagesData = summary?.wages || {};
+        const list = activeLabour.workType
+          ? wagesData.byWorkType?.[activeLabour.workType] || []
+          : wagesData.workers || [];
+        const labourObj = list.find(
+          (w) => w.workerName.toLowerCase() === String(activeLabour.workerName || "").toLowerCase()
+        );
+        return labourObj ? (
+          <LabourLedgerDrawer
+            labour={labourObj}
+            sectionLabel={activeLabour.sectionLabel || "Majdoor / Labour"}
+            records={records}
+            user={user}
+            onClose={() => setActiveLabour(null)}
+            onEditRecord={(rec, titleOverride) => openEdit(rec, titleOverride)}
+            onPayLabour={(prefill) => openCreate("wage-payment", "Pay Labour", prefill)}
+          />
+        ) : null;
+      })()}
+
       {printBill && (
         <PrintBillModal
           bill={printBill}
@@ -1808,6 +2044,7 @@ function PeriodView({ t, company, records, ledgerByParty, user, onEdit, onPrint,
       r.kind === "expense" ||
       (r.kind === "holder-tx" && r.data.type === "spent") ||
       r.kind === "tractor-payment" ||
+      r.kind === "wage-payment" ||
       (r.kind === "jalai" && Number(r.data.cashExpense || 0) > 0)
   );
   const paymentRows = inRange.filter((r) => r.kind === "payment");
@@ -2523,45 +2760,9 @@ function StockView({ t, user, summary, records, stockTab, setStockTab, onCreate,
   );
 }
 
-function WagesAndHoldersView({ t, user, summary, records, workers, selectedDate, wageTab, setWageTab, onCreate, onEdit, onSaved }) {
-  const live = records.filter((r) => !r.voided);
-  const existingAtt = live.filter((r) => r.kind === "attendance" && r.date === selectedDate);
-  const [attDraft, setAttDraft] = useState({});
-  const [savingAtt, setSavingAtt] = useState(false);
-
-  useEffect(() => {
-    const map = {};
-    for (const w of workers) {
-      const hit = existingAtt.find(
-        (a) =>
-          String(a.data.workerId) === String(w._id) ||
-          String(a.data.workerName || "").toLowerCase() === w.data.name.toLowerCase()
-      );
-      map[w._id] = hit?.data?.status || "present";
-    }
-    setAttDraft(map);
-  }, [selectedDate, records]);
-
-  const saveAttendance = async () => {
-    setSavingAtt(true);
-    try {
-      const entries = workers.map((w) => ({
-        workerId: String(w._id),
-        workerName: w.data.name,
-        status: attDraft[w._id] || "present",
-        dailyRate: Number(w.data.defaultRate || 0),
-      }));
-      await api("/attendance/bulk", {
-        method: "POST",
-        body: JSON.stringify({ date: selectedDate, entries }),
-      });
-      await onSaved();
-    } finally {
-      setSavingAtt(false);
-    }
-  };
-
+function WagesAndHoldersView({ t, user, summary, records, workers, wageTab, setWageTab, onCreate, onEdit, onOpenLabour }) {
   const wageWorkers = summary?.wages?.workers || [];
+  const wagePayments = records.filter((r) => r.kind === "wage-payment");
   const holders = summary?.holders?.holders || [];
   const holderTxs = records.filter((r) => r.kind === "holder-tx");
 
@@ -2570,18 +2771,18 @@ function WagesAndHoldersView({ t, user, summary, records, workers, selectedDate,
       <div className="page-head">
         <div>
           <h1>{t.wages}</h1>
-          <p>Daily attendance, Raseed & Wage accruals, Wage payouts & Money with Munshis/Holders</p>
+          <p>Individual labour accounts, Majdoori payments (auto-synced to Kharcha & Cashbook) & Holders</p>
         </div>
         {!user.readOnly && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn btn-primary" onClick={() => onCreate("worker", "Add Worker / Staff")}>
-              <Plus size={14} /> Add Worker
+            <button className="btn btn-primary" onClick={() => onCreate("wage-payment", "Pay Majdoor / Labour")}>
+              <Plus size={14} /> Pay Majdoor
+            </button>
+            <button className="btn" onClick={() => onCreate("worker", "Add Worker / Staff")}>
+              <Plus size={14} /> Add Labour
             </button>
             <button className="btn" onClick={() => onCreate("wage", "Add Wage Entry")}>
-              <Plus size={14} /> Wage
-            </button>
-            <button className="btn" onClick={() => onCreate("wage-payment", "Pay Wages")}>
-              <Plus size={14} /> Pay Wages
+              <Plus size={14} /> Add Wage
             </button>
             <button className="btn" onClick={() => onCreate("holder-tx", "Holder Cash Movement")}>
               <Plus size={14} /> Holder Tx
@@ -2591,110 +2792,120 @@ function WagesAndHoldersView({ t, user, summary, records, workers, selectedDate,
       </div>
 
       <div className="subtabs">
-        <button className={`subtab ${wageTab === "attendance" ? "active" : ""}`} onClick={() => setWageTab("attendance")}>
-          DAILY ATTENDANCE ({selectedDate})
-        </button>
         <button className={`subtab ${wageTab === "wages" ? "active" : ""}`} onClick={() => setWageTab("wages")}>
-          WORKER LEDGER ({wageWorkers.length})
+          LABOUR LEDGER ({wageWorkers.length})
+        </button>
+        <button className={`subtab ${wageTab === "payments" ? "active" : ""}`} onClick={() => setWageTab("payments")}>
+          MAJDOOR PAYMENTS ({wagePayments.length})
         </button>
         <button className={`subtab ${wageTab === "holders" ? "active" : ""}`} onClick={() => setWageTab("holders")}>
           MONEY WITH PEOPLE / HOLDERS ({holders.length})
         </button>
       </div>
 
-      {wageTab === "attendance" && (
-        <div className="card">
-          <div className="card-head">
-            <h3>Attendance Sheet — {selectedDate}</h3>
-            {!user.readOnly && workers.length > 0 && (
-              <button className="btn btn-sm btn-primary" onClick={saveAttendance} disabled={savingAtt}>
-                {savingAtt ? "Saving..." : "Save & Sync Attendance"}
-              </button>
-            )}
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Worker</th>
-                  <th>Role</th>
-                  <th className="num">Daily Rate</th>
-                  <th>Mark Status</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {workers.map((w) => (
-                  <tr key={w._id}>
-                    <td><b>{w.data.name}</b></td>
-                    <td><span className="badge badge-slate">{w.data.role}</span></td>
-                    <td className="num">{rupee(w.data.defaultRate)}</td>
-                    <td>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        {[["present", "Present"], ["half", "Half"], ["absent", "Absent"]].map(([st, lbl]) => (
-                          <button
-                            key={st}
-                            type="button"
-                            className={`btn btn-sm ${attDraft[w._id] === st ? (st === "present" ? "btn-success" : st === "half" ? "btn-primary" : "btn-danger") : ""}`}
-                            onClick={() => setAttDraft((d) => ({ ...d, [w._id]: st }))}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      {!user.readOnly && (
-                        <button className="btn btn-sm" onClick={() => onEdit(w, "Worker")}>
-                          <Edit3 size={12} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!workers.length && (
-                  <tr><td colSpan={5} className="empty">Add workers first to mark daily attendance</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {wageTab === "wages" && (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Worker</th>
-                <th>Attendance (P/H/A)</th>
+                <th>Labour Name</th>
+                <th>Role</th>
                 <th className="num">Total Earned</th>
                 <th className="num">Paid</th>
-                <th className="num">Net Payable</th>
-                <th>Action</th>
+                <th className="num">Remaining Left</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {wageWorkers.map((w) => (
-                <tr key={w.workerName}>
-                  <td><b>{w.workerName}</b> <small style={{ color: "#64748b" }}>({w.role})</small></td>
-                  <td>{w.attendanceCount.present}P / {w.attendanceCount.half}H / {w.attendanceCount.absent}A</td>
-                  <td className="num">{rupee(w.totalEarned)}</td>
-                  <td className="num c-green">{rupee(w.totalPaid)}</td>
-                  <td className="num c-red">{rupee(w.netPayable)}</td>
+              {wageWorkers.map((w) => {
+                const wDoc = workers.find((x) => String(x._id) === String(w.workerId));
+                return (
+                  <tr key={w.workerName}>
+                    <td>
+                      <b
+                        style={{ color: "#4f46e5", cursor: "pointer" }}
+                        onClick={() => onOpenLabour({ workerName: w.workerName, workType: "", sectionLabel: "Majdoor" })}
+                      >
+                        {w.workerName}
+                      </b>
+                    </td>
+                    <td><span className="badge badge-slate">{w.role}</span></td>
+                    <td className="num">{rupee(w.totalEarned)}</td>
+                    <td className="num c-green">{rupee(w.totalPaid)}</td>
+                    <td className="num c-red"><b>{rupee(w.netPayable)}</b></td>
+                    <td>
+                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                        <button
+                          className="btn btn-sm btn-primary"
+                          onClick={() => onOpenLabour({ workerName: w.workerName, workType: "", sectionLabel: "Majdoor" })}
+                        >
+                          Open Ledger
+                        </button>
+                        {!user.readOnly && (
+                          <>
+                            <button
+                              className="btn btn-sm"
+                              onClick={() =>
+                                onCreate("wage-payment", "Pay Majdoor / Labour", {
+                                  workerName: w.workerName,
+                                  workerId: w.workerId || "",
+                                  amount: w.netPayable > 0 ? w.netPayable : "",
+                                })
+                              }
+                            >
+                              Pay
+                            </button>
+                            {wDoc && (
+                              <button className="btn btn-sm" onClick={() => onEdit(wDoc, "Labour")}>
+                                <Edit3 size={12} />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!wageWorkers.length && <tr><td colSpan={6} className="empty">{t.noData}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {wageTab === "payments" && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Labour Name</th>
+                <th>Section</th>
+                <th>Mode</th>
+                <th className="num">Amount Paid (Kharcha)</th>
+                <th>Note</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {wagePayments.map((r) => (
+                <tr key={r._id} className={r.voided ? "void" : ""}>
+                  <td>{r.date}</td>
+                  <td><b>{r.data.workerName}</b></td>
+                  <td><span className="badge badge-slate">{r.data.workType || "General"}</span></td>
+                  <td>{r.data.mode}</td>
+                  <td className="num c-green"><b>{rupee(r.data.amount)}</b></td>
+                  <td>{r.data.note || "—"}</td>
                   <td>
                     {!user.readOnly && (
-                      <button
-                        className="btn btn-sm btn-primary"
-                        onClick={() => onCreate("wage-payment", "Pay Wages", { workerName: w.workerName, amount: Math.max(0, w.netPayable) })}
-                      >
-                        Pay
+                      <button className="btn btn-sm" onClick={() => onEdit(r, "Labour Payment")}>
+                        <Edit3 size={12} /> Edit
                       </button>
                     )}
                   </td>
                 </tr>
               ))}
-              {!wageWorkers.length && <tr><td colSpan={6} className="empty">{t.noData}</td></tr>}
+              {!wagePayments.length && <tr><td colSpan={7} className="empty">{t.noData}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -2780,6 +2991,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
       (r.kind === "expense" ||
         (r.kind === "holder-tx" && r.data.type === "spent") ||
         r.kind === "tractor-payment" ||
+        r.kind === "wage-payment" ||
         (r.kind === "jalai" && Number(r.data.cashExpense || 0) > 0))
   );
 
@@ -2978,16 +3190,19 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
                   const isHolder = r.kind === "holder-tx";
                   const isJalai = r.kind === "jalai";
                   const isTractorPay = r.kind === "tractor-payment";
+                  const isWagePay = r.kind === "wage-payment";
                   const amt = isJalai ? r.data.cashExpense : r.data.amount;
                   return (
                     <tr key={r._id}>
                       <td>{r.date}</td>
-                      <td><b>{isJalai ? `Jalai (${r.data.batchName})` : isTractorPay ? "Tractor Bhada" : r.data.category || "Misc"}</b></td>
+                      <td><b>{isJalai ? `Jalai (${r.data.batchName})` : isTractorPay ? "Tractor Bhada" : isWagePay ? "Majdoori / Labour" : r.data.category || "Misc"}</b></td>
                       <td>
                         {isHolder ? (
                           <span className="badge badge-indigo">Via Holder: {r.data.personName}</span>
                         ) : isTractorPay ? (
                           <span className="badge badge-amber">Tractor: {r.data.tractorName}</span>
+                        ) : isWagePay ? (
+                          <span className="badge badge-indigo">Labour: {r.data.workerName}</span>
                         ) : isJalai ? (
                           "Kiln Firing"
                         ) : (
@@ -2996,7 +3211,7 @@ function ReportsView({ t, company, summary, records, ledgerByParty, reportTab, s
                       </td>
                       <td>
                         <span className={`badge ${r.data.status === "unpaid" ? "badge-red" : "badge-green"}`}>
-                          {isHolder ? "Paid (Holder)" : isTractorPay ? "Paid (Bhada)" : isJalai ? "Paid" : r.data.status}
+                          {isHolder ? "Paid (Holder)" : isTractorPay ? "Paid (Bhada)" : isWagePay ? "Paid (Majdoor)" : isJalai ? "Paid" : r.data.status}
                         </span>
                       </td>
                       <td>{isJalai ? r.data.expenseMode || "cash" : r.data.mode || "cash"}</td>

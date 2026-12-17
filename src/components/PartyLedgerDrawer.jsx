@@ -48,7 +48,7 @@ export default function PartyLedgerDrawer({
       <div className="dialog wide">
         <div className="dialog-head">
           <div>
-            <h2>{party.data.name} — Party Khata</h2>
+            <h2>{party.data.name} — Khata</h2>
             <small style={{ color: "#64748b" }}>
               {party.data.partyType} {party.data.phone ? `· ${party.data.phone}` : ""}{" "}
               {party.data.address ? `· ${party.data.address}` : ""}

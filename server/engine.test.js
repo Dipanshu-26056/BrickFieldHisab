@@ -174,3 +174,32 @@ test("Tractor Khaata: Sale bhada credits tractor, payment debits balance & posts
   rep = computeReports(edited, { openingCash: 10000 }, "2026-12-01", "2026-12-31");
   assert.equal(rep.pnl.totalExpenses, 900);
 });
+
+test("Pather, Bharai, Nikashi labour accounts & wage-payment timeline sync", () => {
+  const rows = [
+    { _id: "l1", kind: "party", date: "2026-12-01", data: { name: "Kallu Pather", partyType: "labour" } },
+    { _id: "l2", kind: "party", date: "2026-12-01", data: { name: "Bhola Bharai", partyType: "labour" } },
+    { _id: "rs1", kind: "raseed", date: "2026-12-10", serialNo: "RSD-0001", data: { partyId: "l1", workType: "pather", wageBasis: "per-1000", quantity: 5000, rate: 800, totalAmount: 4000 } },
+    { _id: "rs2", kind: "raseed", date: "2026-12-11", serialNo: "RSD-0002", data: { partyId: "l2", workType: "bharai", wageBasis: "per-line", quantity: 10, rate: 350, totalAmount: 3500 } },
+    { _id: "wp1", kind: "wage-payment", date: "2026-12-12", data: { workerName: "Kallu Pather", workType: "pather", amount: 1500, mode: "cash" } },
+    { _id: "wp2", kind: "wage-payment", date: "2026-12-12", data: { workerName: "Bhola Bharai", workType: "bharai", amount: 1000, mode: "online" } },
+  ];
+
+  const wages = computeWages(rows);
+  assert.equal(wages.byWorkType.pather.length, 1);
+  assert.equal(wages.byWorkType.pather[0].totalQty, 5000);
+  assert.equal(wages.byWorkType.pather[0].totalEarned, 4000);
+  assert.equal(wages.byWorkType.pather[0].totalPaid, 1500);
+  assert.equal(wages.byWorkType.pather[0].netPayable, 2500);
+  assert.equal(wages.byWorkType.pather[0].timeline.length, 2);
+
+  assert.equal(wages.byWorkType.bharai.length, 1);
+  assert.equal(wages.byWorkType.bharai[0].totalQty, 10);
+  assert.equal(wages.byWorkType.bharai[0].totalEarned, 3500);
+  assert.equal(wages.byWorkType.bharai[0].totalPaid, 1000);
+  assert.equal(wages.byWorkType.bharai[0].netPayable, 2500);
+
+  const cb = cashbook(rows, 10000, "2026-12-12", 5000);
+  assert.equal(cb.closing, 8500);
+  assert.equal(cb.closingOnline, 4000);
+});

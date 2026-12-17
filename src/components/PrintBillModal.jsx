@@ -44,6 +44,7 @@ export default function PrintBillModal({ bill, company, onClose }) {
 
           <div style={{ marginBottom: 14, fontSize: 13.5 }}>
             <b>Party:</b> {d.partyName || d.workerName || d.personName || "—"}
+            {d.supplierName && <span style={{ marginLeft: 14 }}><b>Supplier:</b> {d.supplierName}</span>}
             {d.note && <div style={{ color: "#64748b", marginTop: 4 }}>Note / Location: {d.note}</div>}
           </div>
 

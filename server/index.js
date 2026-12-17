@@ -316,14 +316,25 @@ function normalizeAndValidateRecord(kind, rawData) {
   if (kind === "raseed") {
     const qty = Number(data.quantity || 0);
     const rate = Number(data.rate || 0);
-    if (!positive(qty) || !nonNegative(rate)) {
-      return { error: "Raseed needs positive quantity and non-negative rate" };
+    const basis = ["per-1000", "per-line", "manual"].includes(data.wageBasis)
+      ? data.wageBasis
+      : ["bharai", "nikashi"].includes(data.workType)
+      ? "per-line"
+      : "per-1000";
+    data.wageBasis = basis;
+    if (basis === "manual" && Number(data.totalAmount || 0) > 0 && data.manualTotal) {
+      data.totalAmount = money(data.totalAmount);
+      data.quantity = Number.isFinite(qty) && qty >= 0 ? qty : 1;
+      data.rate = nonNegative(rate) ? money(rate) : data.totalAmount;
+    } else {
+      if (!positive(qty) || !nonNegative(rate)) {
+        return { error: "Raseed needs positive quantity/lines and non-negative rate" };
+      }
+      const calc = money(basis === "per-1000" ? (qty / 1000) * rate : qty * rate);
+      data.quantity = qty;
+      data.rate = money(rate);
+      data.totalAmount = calc;
     }
-    const isPerThousand = String(data.unit || "per 1000").includes("1000");
-    const calc = money(isPerThousand ? (qty / 1000) * rate : qty * rate);
-    data.quantity = qty;
-    data.rate = money(rate);
-    data.totalAmount = Number(data.totalAmount || 0) > 0 && data.manualTotal ? money(data.totalAmount) : calc;
     data.workType = ["pather", "bharai", "machine", "nikashi"].includes(data.workType)
       ? data.workType
       : "pather";
@@ -450,6 +461,9 @@ async function hydrateForeignKeys(companyId, kind, rawData) {
   if (data.partyId && byId.has(String(data.partyId))) {
     data.partyName = byId.get(String(data.partyId)).data.name;
   }
+  if (data.supplierId && byId.has(String(data.supplierId))) {
+    data.supplierName = byId.get(String(data.supplierId)).data.name;
+  }
   if (data.itemId && byId.has(String(data.itemId))) {
     const it = byId.get(String(data.itemId));
     data.itemName = it.data.name;
@@ -504,9 +518,15 @@ async function cascadeEntityRename(existing, updated) {
     const d = { ...(r.data || {}) };
     let changed = false;
 
-    if (existing.kind === "party" && String(d.partyId) === id && d.partyName !== newName) {
-      d.partyName = newName;
-      changed = true;
+    if (existing.kind === "party") {
+      if (String(d.partyId) === id && d.partyName !== newName) {
+        d.partyName = newName;
+        changed = true;
+      }
+      if (String(d.supplierId) === id && d.supplierName !== newName) {
+        d.supplierName = newName;
+        changed = true;
+      }
     }
     if (existing.kind === "item") {
       if (String(d.itemId) === id) {
