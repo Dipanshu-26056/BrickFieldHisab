@@ -263,6 +263,15 @@ export default function App() {
     return perms.includes("*") || perms.includes(key);
   };
 
+  const monthlyBackupDue = useMemo(() => {
+    if (!user || user.role !== "owner" || backupBannerDismissed) return false;
+    if (company?.autoBackupMonthly === false) return false;
+    if (!records.length) return false;
+    if (!company?.lastBackupAt) return true;
+    const msSince = Date.now() - new Date(company.lastBackupAt).getTime();
+    return Number.isNaN(msSince) || msSince >= 30 * 24 * 60 * 60 * 1000;
+  }, [user, company, records.length, backupBannerDismissed]);
+
   if (!user) {
     return (
       <main className="auth-shell">
@@ -355,15 +364,6 @@ export default function App() {
   const workers = liveRecords.filter((r) => r.kind === "worker");
   const leads = liveRecords.filter((r) => r.kind === "lead").filter(matchesSearch);
   const reminders = liveRecords.filter((r) => r.kind === "reminder").filter(matchesSearch);
-
-  const monthlyBackupDue = useMemo(() => {
-    if (!user || user.role !== "owner" || backupBannerDismissed) return false;
-    if (company?.autoBackupMonthly === false) return false;
-    if (!records.length) return false;
-    if (!company?.lastBackupAt) return true;
-    const msSince = Date.now() - new Date(company.lastBackupAt).getTime();
-    return Number.isNaN(msSince) || msSince >= 30 * 24 * 60 * 60 * 1000;
-  }, [user, company, records.length, backupBannerDismissed]);
 
   // Expenses includes direct expenses AND holder-tx 'spent' (payments to labour/tractor/holders only reduce Cash/Bank & their Khaata, not Kharcha)
   const expensesList = records
