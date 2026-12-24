@@ -9,16 +9,18 @@ import {
   ExternalLink,
   Eye,
 } from "lucide-react";
-import { num, rupee } from "../api.js";
+import { num, rupee, api } from "../api.js";
 
 export default function KpiDetailModal({
   type,
   selectedDate,
+  company,
   summary,
   records,
   ledgerByParty,
   user,
   onClose,
+  onSaved,
   onEditRecord,
   onPrintBill,
   onOpenParty,
@@ -27,6 +29,10 @@ export default function KpiDetailModal({
   onPreviewMedia,
 }) {
   const [recTab, setRecTab] = useState("parties");
+  const [editingOpen, setEditingOpen] = useState(false);
+  const [openCashInput, setOpenCashInput] = useState("");
+  const [openOnlineInput, setOpenOnlineInput] = useState("");
+  const [savingOpen, setSavingOpen] = useState(false);
   if (!type) return null;
 
   const live = (records || []).filter((r) => !r.voided);
@@ -466,81 +472,189 @@ export default function KpiDetailModal({
         )}
 
         {/* 4. CASH IN HAND & BANK / ONLINE */}
-        {type === "cashBank" && (
-          <>
-            <div className="kpi-grid">
-              <div className="kpi-card">
-                <div className="kpi-top">Cash in Hand (Closing)</div>
-                <div className="kpi-val c-green">{rupee(cb.closing)}</div>
-                <div className="kpi-sub">Open: {rupee(cb.opening)} · +In: {rupee(cb.received)} · -Out: {rupee(cb.paid)}</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-top">Online / Bank (Closing)</div>
-                <div className="kpi-val c-indigo">{rupee(cb.closingOnline)}</div>
-                <div className="kpi-sub">Open: {rupee(cb.openingOnline)} · +In: {rupee(cb.receivedOnline)} · -Out: {rupee(cb.paidOnline)}</div>
-              </div>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <b>Today's Cash & Bank Movements ({(cb.entries || []).length})</b>
-              <div style={{ display: "flex", gap: 6 }}>
-                {!user.readOnly && (
-                  <button className="btn btn-sm" onClick={() => onQuickCreate("cash-transfer", "Cash ↔ Bank Contra", { date: selectedDate })}>
-                    <ArrowLeftRight size={13} /> Contra Transfer
-                  </button>
-                )}
-                <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onNavigate("daybook"); }}>
-                  <ExternalLink size={13} /> Open Full Day Book
-                </button>
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Module / Ref</th>
-                    <th>Particulars</th>
-                    <th>Mode</th>
-                    <th className="num">In (+)</th>
-                    <th className="num">Out (-)</th>
-                    <th>Proof</th>
-                    <th>Edit</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(cb.entries || []).map((e, idx) => {
-                    const rec = recById.get(String(e.recordId));
-                    return (
-                      <tr key={`${e.recordId}-${idx}`}>
-                        <td><span className="badge badge-slate">{e.serialNo || e.recordKind}</span></td>
-                        <td><b>{e.label}</b></td>
-                        <td><span className="badge badge-indigo">{e.mode}</span></td>
-                        <td className="num c-green">{e.in ? rupee(e.in) : "—"}</td>
-                        <td className="num c-red">{e.out ? rupee(e.out) : "—"}</td>
-                        <td>
-                          {e.proof ? (
-                            <button className="btn btn-sm" onClick={() => onPreviewMedia(e.proof)}>
-                              <Eye size={12} />
-                            </button>
-                          ) : "—"}
-                        </td>
-                        <td>
-                          {!user.readOnly && rec && (
-                            <button className="btn btn-sm" onClick={() => onEditRecord(rec)}>
-                              <Edit3 size={12} />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {!(cb.entries || []).length && (
-                    <tr><td colSpan={7} className="empty">No cash or online movements on {selectedDate}</td></tr>
+        {type === "cashBank" && (() => {
+          const yearOpenCash = Number(company?.openingCash || 0);
+          const yearOpenOnline = Number(company?.openingOnline || 0);
+          const yearOpenTotal = yearOpenCash + yearOpenOnline;
+          const fyLabel = company?.activeFinancialYear || "2026-27";
+          const canEditOpen = ["owner", "manager"].includes(user?.role);
+
+          const saveYearOpening = async (e) => {
+            e.preventDefault();
+            setSavingOpen(true);
+            try {
+              await api("/business", {
+                method: "PATCH",
+                body: JSON.stringify({
+                  openingCash: Number(openCashInput || 0),
+                  openingOnline: Number(openOnlineInput || 0),
+                }),
+              });
+              setEditingOpen(false);
+              if (onSaved) await onSaved();
+            } finally {
+              setSavingOpen(false);
+            }
+          };
+
+          return (
+            <>
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 12,
+                  padding: "12px 14px",
+                  marginBottom: 14,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                      Year Starting Opening Balance (FY {fyLabel})
+                    </div>
+                    <div style={{ fontSize: 14, marginTop: 4, color: "#0f172a" }}>
+                      Starting this year with{" "}
+                      <b>Cash: {rupee(yearOpenCash)}</b> + <b>Bank / Online: {rupee(yearOpenOnline)}</b> ={" "}
+                      <b style={{ color: "#059669" }}>{rupee(yearOpenTotal)}</b>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2 }}>
+                      All sales, receipts, purchases, expenses & payouts are added/subtracted on top of this opening balance.
+                    </div>
+                  </div>
+                  {canEditOpen && !editingOpen && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setOpenCashInput(String(yearOpenCash));
+                        setOpenOnlineInput(String(yearOpenOnline));
+                        setEditingOpen(true);
+                      }}
+                    >
+                      <Edit3 size={13} /> Set / Edit Year Opening
+                    </button>
                   )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+                </div>
+
+                {editingOpen && (
+                  <form
+                    onSubmit={saveYearOpening}
+                    style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10, paddingTop: 10, borderTop: "1px dashed #cbd5e1" }}
+                  >
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>
+                      Opening Cash (₹)
+                      <input
+                        type="number"
+                        step="any"
+                        value={openCashInput}
+                        onChange={(e) => setOpenCashInput(e.target.value)}
+                        style={{ display: "block", marginTop: 4, padding: "6px 8px", borderRadius: 8, border: "1px solid #cbd5e1", width: 150 }}
+                      />
+                    </label>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>
+                      Opening Bank / Online (₹)
+                      <input
+                        type="number"
+                        step="any"
+                        value={openOnlineInput}
+                        onChange={(e) => setOpenOnlineInput(e.target.value)}
+                        style={{ display: "block", marginTop: 4, padding: "6px 8px", borderRadius: 8, border: "1px solid #cbd5e1", width: 160 }}
+                      />
+                    </label>
+                    <button type="submit" className="btn btn-sm btn-primary" disabled={savingOpen}>
+                      {savingOpen ? "Saving..." : "Save Opening Balance"}
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditingOpen(false)}>
+                      Cancel
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              <div className="kpi-grid">
+                <div className="kpi-card">
+                  <div className="kpi-top">Cash in Hand (Closing)</div>
+                  <div className="kpi-val c-green">{rupee(cb.closing)}</div>
+                  <div className="kpi-sub">Day Open: {rupee(cb.opening)} · +In: {rupee(cb.received)} · -Out: {rupee(cb.paid)}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-top">Online / Bank (Closing)</div>
+                  <div className="kpi-val c-indigo">{rupee(cb.closingOnline)}</div>
+                  <div className="kpi-sub">Day Open: {rupee(cb.openingOnline)} · +In: {rupee(cb.receivedOnline)} · -Out: {rupee(cb.paidOnline)}</div>
+                </div>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <b>Today's Cash & Bank Movements ({(cb.entries || []).length})</b>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {!user.readOnly && (
+                    <button className="btn btn-sm" onClick={() => onQuickCreate("cash-transfer", "Cash ↔ Bank Contra", { date: selectedDate })}>
+                      <ArrowLeftRight size={13} /> Contra Transfer
+                    </button>
+                  )}
+                  <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onNavigate("daybook"); }}>
+                    <ExternalLink size={13} /> Open Full Day Book
+                  </button>
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Module / Ref</th>
+                      <th>Particulars</th>
+                      <th>Mode</th>
+                      <th className="num">In (+)</th>
+                      <th className="num">Out (-)</th>
+                      <th>Proof</th>
+                      <th>Edit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style={{ background: "#f8fafc" }}>
+                      <td><span className="badge badge-slate">FY {fyLabel}</span></td>
+                      <td><b>Year Starting Opening Balance (Cash {rupee(yearOpenCash)} + Bank {rupee(yearOpenOnline)})</b></td>
+                      <td><span className="badge badge-slate">opening</span></td>
+                      <td className="num c-green">{rupee(yearOpenTotal)}</td>
+                      <td className="num">—</td>
+                      <td>—</td>
+                      <td>—</td>
+                    </tr>
+                    {(cb.entries || []).map((e, idx) => {
+                      const rec = recById.get(String(e.recordId));
+                      return (
+                        <tr key={`${e.recordId}-${idx}`}>
+                          <td><span className="badge badge-slate">{e.serialNo || e.recordKind}</span></td>
+                          <td><b>{e.label}</b></td>
+                          <td><span className="badge badge-indigo">{e.mode}</span></td>
+                          <td className="num c-green">{e.in ? rupee(e.in) : "—"}</td>
+                          <td className="num c-red">{e.out ? rupee(e.out) : "—"}</td>
+                          <td>
+                            {e.proof ? (
+                              <button className="btn btn-sm" onClick={() => onPreviewMedia(e.proof)}>
+                                <Eye size={12} />
+                              </button>
+                            ) : "—"}
+                          </td>
+                          <td>
+                            {!user.readOnly && rec && (
+                              <button className="btn btn-sm" onClick={() => onEditRecord(rec)}>
+                                <Edit3 size={12} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!(cb.entries || []).length && (
+                      <tr><td colSpan={7} className="empty">No cash or online movements on {selectedDate}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          );
+        })()}
       </div>
     </div>
   );

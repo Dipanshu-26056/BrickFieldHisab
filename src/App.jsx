@@ -579,6 +579,7 @@ export default function App() {
           {tab === "home" && (
             <HomeView
               t={t}
+              company={company}
               summary={summary}
               liveRecords={liveRecords}
               selectedDate={selectedDate}
@@ -2163,11 +2164,13 @@ export default function App() {
         <KpiDetailModal
           type={kpiModal}
           selectedDate={selectedDate}
+          company={company}
           summary={summary}
           records={records}
           ledgerByParty={ledgerByParty}
           user={user}
           onClose={() => setKpiModal(null)}
+          onSaved={loadWorkspace}
           onEditRecord={(rec, titleOverride) => openEdit(rec, titleOverride)}
           onPrintBill={(b) => setPrintBill(b)}
           onOpenParty={(p) => setActiveParty(p)}
@@ -2586,7 +2589,7 @@ function PeriodView({ t, company, records, ledgerByParty, user, onEdit, onPrint,
   );
 }
 
-function HomeView({ t, summary, liveRecords, selectedDate, onSelectDate, onOpenKpi, onEdit, onNavigate, onQuickCreate }) {
+function HomeView({ t, company, summary, liveRecords, selectedDate, onSelectDate, onOpenKpi, onEdit, onNavigate, onQuickCreate }) {
   const days = summary?.last7Days || [];
   const maxBar = Math.max(
     1,
@@ -2630,11 +2633,14 @@ function HomeView({ t, summary, liveRecords, selectedDate, onSelectDate, onOpenK
         <div className="kpi-card clickable" onClick={() => onOpenKpi("cashBank")}>
           <div className="kpi-top">
             <span>{t.cashBalance} / {t.onlineBalance}</span>
-            <span style={{ fontSize: 11, color: "#059669" }}>Details →</span>
+            <span style={{ fontSize: 11, color: "#059669" }}>Details / Opening →</span>
           </div>
           <div className="kpi-val c-green">{rupee(summary?.cashbook?.totalClosing)}</div>
           <div className="kpi-sub">
             Cash: {rupee(summary?.cashbook?.closing)} · Online: {rupee(summary?.cashbook?.closingOnline)}
+          </div>
+          <div className="kpi-sub" style={{ marginTop: 3, color: "#475569" }}>
+            FY {company?.activeFinancialYear || "2026-27"} Opening: {rupee(Number(company?.openingCash || 0) + Number(company?.openingOnline || 0))} (Cash {rupee(company?.openingCash)} + Bank {rupee(company?.openingOnline)})
           </div>
         </div>
         <div className="kpi-card clickable" onClick={() => onOpenKpi("receivables")}>
@@ -2806,11 +2812,13 @@ function DayBookView({ t, company, summary, records, selectedDate, modeFilter, s
           <div className="kpi-top">Cash Opening → Closing</div>
           <div className="kpi-val c-green">{rupee(cb.closing)}</div>
           <div className="kpi-sub">Open: {rupee(cb.opening)} · +In: {rupee(cb.received)} · -Out: {rupee(cb.paid)}</div>
+          <div className="kpi-sub" style={{ marginTop: 2 }}>FY {company?.activeFinancialYear || "2026-27"} Year Start: {rupee(company?.openingCash)}</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-top">Online / Bank Opening → Closing</div>
           <div className="kpi-val c-indigo">{rupee(cb.closingOnline)}</div>
           <div className="kpi-sub">Open: {rupee(cb.openingOnline)} · +In: {rupee(cb.receivedOnline)} · -Out: {rupee(cb.paidOnline)}</div>
+          <div className="kpi-sub" style={{ marginTop: 2 }}>FY {company?.activeFinancialYear || "2026-27"} Year Start: {rupee(company?.openingOnline)}</div>
         </div>
       </div>
 
