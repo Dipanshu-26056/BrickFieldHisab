@@ -971,63 +971,6 @@ export default function App() {
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    background: "#ffffff",
-                    border: "1.5px solid #cbd5e1",
-                    borderRadius: 12,
-                    padding: "8px 12px",
-                    marginBottom: 12,
-                    boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
-                  }}
-                >
-                  <Search size={16} style={{ color: "#64748b", flexShrink: 0 }} />
-                  <input
-                    type="text"
-                    value={partySearch}
-                    onChange={(e) => setPartySearch(e.target.value)}
-                    placeholder="Search party (WhatsApp style: type 1+ letter, small/capital, or phone)..."
-                    style={{
-                      flex: 1,
-                      border: "none",
-                      outline: "none",
-                      fontSize: 14,
-                      background: "transparent",
-                      color: "#0f172a",
-                    }}
-                  />
-                  {pq && (
-                    <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
-                      {visibleParties.length} of {parties.length}
-                    </span>
-                  )}
-                  {partySearch && (
-                    <button
-                      type="button"
-                      onClick={() => setPartySearch("")}
-                      title="Clear search"
-                      style={{
-                        border: "none",
-                        background: "#f1f5f9",
-                        color: "#475569",
-                        borderRadius: 999,
-                        width: 22,
-                        height: 22,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-
                 <div className="subtabs">
                   {["all", "paid", "partial", "unpaid"].map((st) => (
                     <button
@@ -1313,63 +1256,6 @@ export default function App() {
                         <Plus size={15} /> Pay Labour
                       </button>
                     </div>
-                  )}
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    background: "#ffffff",
-                    border: "1.5px solid #cbd5e1",
-                    borderRadius: 12,
-                    padding: "8px 12px",
-                    marginBottom: 12,
-                    boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
-                  }}
-                >
-                  <Search size={16} style={{ color: "#64748b", flexShrink: 0 }} />
-                  <input
-                    type="text"
-                    value={partySearch}
-                    onChange={(e) => setPartySearch(e.target.value)}
-                    placeholder="Search party (WhatsApp style: type 1+ letter, small/capital, or phone)..."
-                    style={{
-                      flex: 1,
-                      border: "none",
-                      outline: "none",
-                      fontSize: 14,
-                      background: "transparent",
-                      color: "#0f172a",
-                    }}
-                  />
-                  {pq && (
-                    <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
-                      {visibleParties.length} of {parties.length}
-                    </span>
-                  )}
-                  {partySearch && (
-                    <button
-                      type="button"
-                      onClick={() => setPartySearch("")}
-                      title="Clear search"
-                      style={{
-                        border: "none",
-                        background: "#f1f5f9",
-                        color: "#475569",
-                        borderRadius: 999,
-                        width: 22,
-                        height: 22,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
                   )}
                 </div>
 
@@ -1729,63 +1615,6 @@ export default function App() {
                     <div className="kpi-val" style={{ color: "#fbbf24" }}>{rupee(tk.totalTractorPayable)}</div>
                     <div className="kpi-sub">{tk.tractors.length} tractor accounts tracked</div>
                   </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    background: "#ffffff",
-                    border: "1.5px solid #cbd5e1",
-                    borderRadius: 12,
-                    padding: "8px 12px",
-                    marginBottom: 12,
-                    boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
-                  }}
-                >
-                  <Search size={16} style={{ color: "#64748b", flexShrink: 0 }} />
-                  <input
-                    type="text"
-                    value={partySearch}
-                    onChange={(e) => setPartySearch(e.target.value)}
-                    placeholder="Search party (WhatsApp style: type 1+ letter, small/capital, or phone)..."
-                    style={{
-                      flex: 1,
-                      border: "none",
-                      outline: "none",
-                      fontSize: 14,
-                      background: "transparent",
-                      color: "#0f172a",
-                    }}
-                  />
-                  {pq && (
-                    <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
-                      {visibleParties.length} of {parties.length}
-                    </span>
-                  )}
-                  {partySearch && (
-                    <button
-                      type="button"
-                      onClick={() => setPartySearch("")}
-                      title="Clear search"
-                      style={{
-                        border: "none",
-                        background: "#f1f5f9",
-                        color: "#475569",
-                        borderRadius: 999,
-                        width: 22,
-                        height: 22,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
                 </div>
 
                 <div className="subtabs">
