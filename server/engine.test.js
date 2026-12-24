@@ -10,6 +10,7 @@ import {
   computeWorkspaceSummary,
   computeReports,
 } from "./engine.js";
+import { buildVisualBackupHtml } from "./backupHtml.js";
 
 test("Cross-module sync: editing sale, purchase, raseed, jalai, holder-tx updates everywhere", () => {
   const baseRows = [
@@ -219,4 +220,27 @@ test("Pather, Bharai, Nikashi labour accounts & wage-payment timeline sync", () 
   const l1Khata = partyLedger("l1", withKhataPay);
   assert.equal(l1Khata.totalPayouts, 2000); // 1500 wage-payment + 500 Khata payout
   assert.equal(l1Khata.payable, 2000);
+});
+
+test("Visual App-View HTML backup renders all sections and embeds restorable JSON", () => {
+  const rows = [
+    { _id: "t1", kind: "tractor", date: "2026-12-01", data: { name: "Tractor-1", phone: "9999999999" } },
+    { _id: "i1", kind: "item", date: "2026-12-01", data: { name: "Awval", category: "brick", unit: "pcs", defaultRate: 7 } },
+    { _id: "p1", kind: "party", date: "2026-12-01", data: { name: "Ramesh", partyType: "customer" } },
+    { _id: "s1", kind: "sale", date: "2026-12-10", serialNo: "INV-0001", data: { partyId: "p1", itemId: "i1", tractorId: "t1", quantity: 1000, rate: 7, deliveryCharge: 500, totalAmount: 7500, paidAmount: 7500, mode: "cash" } },
+  ];
+  const company = { _id: "c1", businessName: "Company1", activeFinancialYear: "2026-27" };
+  const summary = computeWorkspaceSummary(rows, company, "2026-12-24");
+  const reports = computeReports(rows, company, "2000-01-01", "2099-12-31");
+  const html = buildVisualBackupHtml({
+    company,
+    summary,
+    reports,
+    records: rows,
+    backupPayload: { version: 2, businesses: [company], users: [], records: rows, auditLog: [] },
+    generatedAt: "2026-12-24T07:30:00.000Z",
+  });
+  assert.ok(html.includes("Company1"));
+  assert.ok(html.includes("Tractor-1"));
+  assert.ok(html.includes('id="brickfield-backup-json"'));
 });

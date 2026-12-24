@@ -59,12 +59,17 @@ export function buildVisualBackupHtml({
 
   const cb = summary?.cashbook || {};
   const pnl = reports?.pnl || {};
-  const partyLedgers = summary?.partyLedgers || [];
-  const tractorKhaatas = summary?.tractorKhaatas || [];
-  const stockSummary = summary?.stock?.summary || [];
+  const partyLedgers = Array.isArray(summary?.partyLedgers) ? summary.partyLedgers : [];
+  const tractorKhaatas = Array.isArray(summary?.tractorKhaatas?.tractors)
+    ? summary.tractorKhaatas.tractors
+    : [];
+  const stockSummary = Array.isArray(summary?.stock?.items) ? summary.stock.items : [];
+  const byWork = summary?.wages?.byWorkType || {};
   const labourAccounts = [
-    ...(summary?.wages?.labourAccounts || []),
-    ...(summary?.wages?.workers || []),
+    ...(Array.isArray(byWork.pather) ? byWork.pather : []),
+    ...(Array.isArray(byWork.bharai) ? byWork.bharai : []),
+    ...(Array.isArray(byWork.nikashi) ? byWork.nikashi : []),
+    ...(Array.isArray(summary?.wages?.workers) ? summary.wages.workers : []),
   ];
 
   const safeJson = JSON.stringify(backupPayload).replace(/<\/script/gi, "<\\/script");
@@ -154,23 +159,22 @@ export function buildVisualBackupHtml({
         <div class="kpi green"><div class="lbl">Bank / Online</div><div class="val">${esc(inr(cb.closingOnline))}</div></div>
         <div class="kpi amber"><div class="lbl">Total Receivables (Dr)</div><div class="val">${esc(inr(summary?.totalReceivables))}</div></div>
         <div class="kpi red"><div class="lbl">Total Payables (Cr)</div><div class="val">${esc(inr(summary?.totalPayables))}</div></div>
-        <div class="kpi"><div class="lbl">All-Time Sales</div><div class="val">${esc(inr(pnl.salesTotal))}</div></div>
-        <div class="kpi"><div class="lbl">All-Time Purchases</div><div class="val">${esc(inr(pnl.purchasesTotal))}</div></div>
-        <div class="kpi"><div class="lbl">Bhatta Kharcha</div><div class="val">${esc(inr(pnl.expensesTotal))}</div></div>
+        <div class="kpi"><div class="lbl">All-Time Sales & Income</div><div class="val">${esc(inr(pnl.totalRevenue))}</div></div>
+        <div class="kpi"><div class="lbl">All-Time Purchases</div><div class="val">${esc(inr(pnl.purchases))}</div></div>
+        <div class="kpi"><div class="lbl">Bhatta Kharcha</div><div class="val">${esc(inr(pnl.totalExpenses))}</div></div>
         <div class="kpi ${(pnl.netProfit || 0) >= 0 ? "green" : "red"}"><div class="lbl">Net Profit / Loss</div><div class="val">${esc(inr(pnl.netProfit))}</div></div>
       </div>
       <div class="card">
         <h2>Brick & Item Stock Summary</h2>
         ${renderTable(
-          ["Item", "Unit", "Opening", "Produced", "Purchased", "Sold", "Closing Stock"],
+          ["Item", "Category", "Unit", "Default Rate", "Closing Stock", "Stock Value"],
           stockSummary.map((s) => [
-            s.itemName,
+            s.name,
+            s.category || "brick",
             s.unit || "pcs",
-            num(s.opening),
-            num(s.produced),
-            num(s.purchased),
-            num(s.sold),
-            num(s.closing),
+            inr(s.defaultRate),
+            num(s.totalQty),
+            inr(s.stockValue),
           ])
         )}
       </div>
@@ -260,14 +264,14 @@ export function buildVisualBackupHtml({
       <div class="card">
         <h2>Tractor Khaata (${tractorKhaatas.length})</h2>
         ${renderTable(
-          ["Tractor", "Owner / Phone", "Trips", "Bhada Credited", "Paid", "Balance Due"],
+          ["Tractor", "Driver / Phone", "Trips", "Bhada Credited", "Paid", "Balance Due"],
           tractorKhaatas.map((t) => [
-            t.name,
-            [t.ownerName, t.phone].filter(Boolean).join(" / ") || "—",
-            num(t.tripCount),
+            t.tractorName,
+            [t.driverName, t.phone].filter(Boolean).join(" / ") || "—",
+            num(t.totalTrips),
             inr(t.totalCredited),
-            inr(t.totalPaid),
-            inr(t.balance),
+            inr(t.totalDebited),
+            inr(t.payable),
           ])
         )}
       </div>
@@ -291,14 +295,13 @@ export function buildVisualBackupHtml({
       <div class="card">
         <h2>Pather, Bharai, Nikashi & Mazdoor Accounts (${labourAccounts.length})</h2>
         ${renderTable(
-          ["Name", "Work Type", "Phone", "Total Earned", "Total Paid", "Balance Due"],
+          ["Name", "Work Type", "Total Earned", "Total Paid", "Balance Due"],
           labourAccounts.map((w) => [
-            w.name || w.partyName || "—",
+            w.workerName || w.partyName || "—",
             w.workType || w.role || "labour",
-            w.phone || "—",
-            inr(w.totalEarned ?? w.earned),
-            inr(w.totalPaid ?? w.paid),
-            inr(w.balance ?? w.due),
+            inr(w.totalEarned),
+            inr(w.totalPaid),
+            inr(w.netPayable),
           ])
         )}
       </div>
