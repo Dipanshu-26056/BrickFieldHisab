@@ -18,6 +18,8 @@ const companySchema = new mongoose.Schema(
     raseedPrefix: { type: String, default: "RSD" },
     jalaiPrefix: { type: String, default: "JAL" },
     gedaPrefix: { type: String, default: "GED" },
+    lastBackupAt: { type: String, default: "" },
+    autoBackupMonthly: { type: Boolean, default: true },
     isDefault: { type: Boolean, default: true },
   },
   { timestamps: true }

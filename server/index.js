@@ -21,6 +21,7 @@ import {
   computeWorkspaceSummary,
   computeReports,
 } from "./engine.js";
+import { buildVisualBackupHtml } from "./backupHtml.js";
 
 const app = express();
 const JWT_SECRET =
@@ -774,6 +775,8 @@ app.patch("/api/business", ownerOrManager, async (req, res) => {
     "raseedPrefix",
     "jalaiPrefix",
     "gedaPrefix",
+    "autoBackupMonthly",
+    "lastBackupAt",
   ]) {
     if (req.body[k] !== undefined) allowedUpdates[k] = req.body[k];
   }
@@ -1156,8 +1159,38 @@ app.get("/api/audit", ownerOrManager, async (req, res) => {
   res.json(await db.listAudits(String(company._id), 500));
 });
 
-app.get("/api/backup", ownerOnly, async (_, res) => {
+app.get("/api/backup", ownerOnly, async (req, res) => {
+  const company = await resolveCompany(req);
+  const now = new Date().toISOString();
+  await db.updateCompany(String(company._id), { lastBackupAt: now });
   res.json(await db.exportBackup());
+});
+
+app.get("/api/backup/visual", ownerOnly, async (req, res) => {
+  const company = await resolveCompany(req);
+  const cid = String(company._id);
+  const rows = await db.listRecords({ companyId: cid, sort: "asc" });
+  const today = todayIso();
+  const summary = computeWorkspaceSummary(rows, company, today);
+  const reports = computeReports(rows, company, "2000-01-01", "2099-12-31");
+  const enriched = enrichRecords(active(rows));
+  const backupPayload = await db.exportBackup();
+  const generatedAt = new Date().toISOString();
+  await db.updateCompany(cid, { lastBackupAt: generatedAt });
+  const html = buildVisualBackupHtml({
+    company,
+    summary,
+    reports,
+    records: enriched,
+    backupPayload,
+    generatedAt,
+  });
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="brickfield-hisab-backup-${today}.html"`
+  );
+  res.send(html);
 });
 
 app.post("/api/restore", ownerOnly, async (req, res) => {

@@ -32,7 +32,7 @@ import {
   Eye,
   CalendarRange,
 } from "lucide-react";
-import { api, exportCsv, exportExcelHtml, num, rupee, today } from "./api.js";
+import { api, downloadVisualBackupFile, exportCsv, exportExcelHtml, num, rupee, today } from "./api.js";
 import { labels } from "./i18n.js";
 import RecordModal from "./components/RecordModal.jsx";
 import PartyLedgerDrawer from "./components/PartyLedgerDrawer.jsx";
@@ -90,6 +90,7 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [dbWarning, setDbWarning] = useState(false);
+  const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
 
   const [modal, setModal] = useState(null);
   const [kpiModal, setKpiModal] = useState(null);
@@ -355,6 +356,15 @@ export default function App() {
   const leads = liveRecords.filter((r) => r.kind === "lead").filter(matchesSearch);
   const reminders = liveRecords.filter((r) => r.kind === "reminder").filter(matchesSearch);
 
+  const monthlyBackupDue = useMemo(() => {
+    if (!user || user.role !== "owner" || backupBannerDismissed) return false;
+    if (company?.autoBackupMonthly === false) return false;
+    if (!records.length) return false;
+    if (!company?.lastBackupAt) return true;
+    const msSince = Date.now() - new Date(company.lastBackupAt).getTime();
+    return Number.isNaN(msSince) || msSince >= 30 * 24 * 60 * 60 * 1000;
+  }, [user, company, records.length, backupBannerDismissed]);
+
   // Expenses includes direct expenses AND holder-tx 'spent' (payments to labour/tractor/holders only reduce Cash/Bank & their Khaata, not Kharcha)
   const expensesList = records
     .filter(
@@ -505,6 +515,51 @@ export default function App() {
               <span>
                 Storage Warning: Running on temporary server disk (`dbMode: local`). Set `MONGODB_URI` in Render Environment variables so your data is permanently saved across restarts.
               </span>
+            </div>
+          )}
+          {monthlyBackupDue && (
+            <div
+              className="error-banner"
+              style={{
+                background: "#eff6ff",
+                color: "#1e3a8a",
+                borderColor: "#bfdbfe",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <span>
+                <b>Monthly Backup Due:</b>{" "}
+                {company?.lastBackupAt
+                  ? `Last backup was on ${String(company.lastBackupAt).slice(0, 10)}.`
+                  : "No backup downloaded yet."}{" "}
+                Save a full App-View backup (.html) so you can view & restore all data offline.
+              </span>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={async () => {
+                    try {
+                      await downloadVisualBackupFile(`brickfield-hisab-backup-${today()}.html`);
+                      await loadWorkspace();
+                    } catch (err) {
+                      setError(err.message);
+                    }
+                  }}
+                >
+                  <Download size={13} /> Download Monthly Backup (.html)
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setBackupBannerDismissed(true)}
+                  title="Remind me next session"
+                >
+                  Later
+                </button>
+              </div>
             </div>
           )}
           {error && (
@@ -3507,6 +3562,12 @@ function SettingsView({ t, user, company, companies, onSaved }) {
     setUsers(await api("/users"));
   };
 
+  const downloadVisualBackup = async () => {
+    await downloadVisualBackupFile(`brickfield-hisab-backup-${today()}.html`);
+    setMsg("App-View Backup (.html) downloaded! Opens offline & can also be used to restore.");
+    await onSaved();
+  };
+
   const downloadBackup = async () => {
     const b = await api("/backup");
     const blob = new Blob([JSON.stringify(b, null, 2)], { type: "application/json" });
@@ -3514,15 +3575,37 @@ function SettingsView({ t, user, company, companies, onSaved }) {
     a.href = URL.createObjectURL(blob);
     a.download = `brickfield-hisab-backup-${today()}.json`;
     a.click();
+    setMsg("JSON Backup downloaded!");
+    await onSaved();
   };
 
   const restoreBackup = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!confirm("Restore backup? This replaces current records with the backup file.")) return;
-    const json = JSON.parse(await file.text());
+    const raw = await file.text();
+    let json;
+    if (file.name.toLowerCase().endsWith(".html") || raw.trim().startsWith("<")) {
+      const m = raw.match(/<script[^>]*id=["']brickfield-backup-json["'][^>]*>([\s\S]*?)<\/script>/i);
+      if (!m) {
+        alert("Could not find embedded backup data inside this HTML file.");
+        return;
+      }
+      json = JSON.parse(m[1]);
+    } else {
+      json = JSON.parse(raw);
+    }
     await api("/restore", { method: "POST", body: JSON.stringify(json) });
     setMsg("Backup restored!");
+    await onSaved();
+  };
+
+  const toggleMonthlyReminder = async (checked) => {
+    await api("/business", {
+      method: "PATCH",
+      body: JSON.stringify({ autoBackupMonthly: checked }),
+    });
+    setMsg(checked ? "Monthly backup reminder enabled (every 30 days)" : "Monthly backup reminder paused");
     await onSaved();
   };
 
@@ -3588,12 +3671,50 @@ function SettingsView({ t, user, company, companies, onSaved }) {
                 />
                 <button className="btn btn-primary" onClick={addCompany}>+ Add Site</button>
               </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-                <button className="btn" onClick={downloadBackup}><Download size={14} /> Download JSON Backup</button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                <button className="btn btn-primary" onClick={downloadVisualBackup}>
+                  <Download size={14} /> Download App-View Backup (.html)
+                </button>
+                <button className="btn" onClick={downloadBackup}>
+                  <Download size={14} /> JSON Backup (.json)
+                </button>
                 <label className="btn" style={{ cursor: "pointer" }}>
-                  Restore JSON Backup
-                  <input type="file" accept=".json" style={{ display: "none" }} onChange={restoreBackup} />
+                  Restore Backup (.html / .json)
+                  <input type="file" accept=".json,.html,.htm" style={{ display: "none" }} onChange={restoreBackup} />
                 </label>
+              </div>
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 8,
+                  padding: "10px 12px",
+                  marginBottom: 12,
+                  fontSize: 12.5,
+                  color: "#334155",
+                }}
+              >
+                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={company?.autoBackupMonthly !== false}
+                    onChange={(e) => toggleMonthlyReminder(e.target.checked)}
+                  />
+                  Monthly Backup Reminder (every 30 days)
+                </label>
+                <div style={{ marginTop: 6, color: "#64748b" }}>
+                  Last Backup: <b>{company?.lastBackupAt ? String(company.lastBackupAt).slice(0, 10) : "Never"}</b>
+                  {company?.lastBackupAt && (
+                    <>
+                      {" · "}Next Monthly Due:{" "}
+                      <b>
+                        {new Date(new Date(company.lastBackupAt).getTime() + 30 * 24 * 60 * 60 * 1000)
+                          .toISOString()
+                          .slice(0, 10)}
+                      </b>
+                    </>
+                  )}
+                </div>
               </div>
             </>
           )}

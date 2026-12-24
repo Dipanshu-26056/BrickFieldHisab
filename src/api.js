@@ -15,6 +15,27 @@ export const api = async (path, opts = {}) => {
   return data;
 };
 
+export async function downloadVisualBackupFile(filename) {
+  const token = localStorage.getItem("bh_token");
+  const companyId = localStorage.getItem("bh_company_id");
+  const res = await fetch("/api/backup/visual", {
+    headers: {
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(companyId ? { "x-company-id": companyId } : {}),
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "Backup download failed");
+  }
+  const blob = await res.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 export const today = () => new Date().toLocaleDateString("en-CA");
 
 export const rupee = (n) =>
